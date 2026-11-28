@@ -7,10 +7,20 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
-    allowedHosts: [
-      'deepdev-front.ngrok-free.app', // La URL de tu FRONT en ngrok
-      'all'
-    ]
+    // Solo tu dominio de ngrok. 'all' dentro de la lista no habilita todo:
+    // Vite lo toma como un host llamado "all". Y habilitar cualquier host
+    // (allowedHosts: true) apaga la protección contra DNS rebinding.
+    allowedHosts: ['deepdev-front.ngrok-free.app'],
+    proxy: {
+      // Todo lo que va a /_api lo atiende el back local
+      '/_api': {
+        target: 'http://localhost:2105', // TODO (Angus): el PORT del .env del back
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/_api/, ''),
+        // La cookie del equipo vive en /device; con el prefijo pasa a /_api/device
+        cookiePathRewrite: { '/device': '/_api/device' },
+      },
+    },
   },
   build: {
     minify: 'terser',

@@ -1,0 +1,223 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Equipos del local (/local): tablet de sala, cocina, barra. Prefijo lc-, sin
+   heredar nada de otros paneles. Pensado para tocar con el dedo: zonas de 56px,
+   texto grande, nada de cajas: escala tipográfica, líneas de 1px y aire.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.lc-root {
+    --lc-display: "Funnel Display", "Geist", system-ui, sans-serif;
+    --lc-font: "Geist", system-ui, sans-serif;
+    --lc-ease: cubic-bezier(0.16, 1, 0.3, 1);
+    min-height: 100vh;
+    min-height: 100svh;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-rows: auto 1fr;
+    background: var(--lc-bg);
+    color: var(--lc-fg);
+    font-family: var(--lc-font);
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+}
+.lc-root.theme-dark {
+    --lc-bg: #0A1421;
+    --lc-fg: #E7F3F7;
+    --lc-fg-rgb: 231, 243, 247;
+    --lc-accent: #4B92F4;
+    --lc-danger: #FF8A7A;
+}
+.lc-root.theme-light {
+    --lc-bg: #E7F3F7;
+    --lc-fg: #0A1421;
+    --lc-fg-rgb: 10, 20, 33;
+    --lc-accent: #2F78E8;
+    --lc-danger: #C23B2A;
+}
+.lc-root *, .lc-root *::before, .lc-root *::after { box-sizing: border-box; }
+
+/* ── Barra superior ─────────────────────────────────────────────────────── */
+.lc-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 24px;
+    min-height: 64px;
+    padding: max(10px, env(safe-area-inset-top)) max(clamp(20px, 3.4vw, 48px), env(safe-area-inset-right)) 10px max(clamp(20px, 3.4vw, 48px), env(safe-area-inset-left));
+    border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14);
+}
+.lc-kicker { margin: 0; font: 500 14px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.64); }
+.lc-kicker span { color: var(--lc-accent); }
+.lc-who { display: flex; align-items: center; gap: 24px; font: 500 clamp(16px, 1.3vw, 19px)/1 var(--lc-display); letter-spacing: -0.015em; }
+.lc-dim { color: rgba(var(--lc-fg-rgb), 0.58); }
+
+/* ── Cuerpo ─────────────────────────────────────────────────────────────── */
+.lc-body {
+    display: grid;
+    align-content: start;
+    gap: clamp(20px, 3.4vh, 36px);
+    padding: clamp(24px, 5vh, 64px) max(clamp(20px, 3.4vw, 48px), env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(clamp(20px, 3.4vw, 48px), env(safe-area-inset-left));
+}
+.lc-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
+    gap: clamp(28px, 6vw, 96px);
+    align-items: start;
+}
+.lc-split > div:first-child { display: grid; gap: 20px; align-content: start; }
+.lc-title {
+    margin: 0;
+    font: 500 clamp(36px, min(5.6vw, 10vh), 88px)/0.94 var(--lc-display);
+    letter-spacing: -0.045em;
+    text-wrap: balance;
+}
+.lc-text { margin: 0; max-width: 52ch; font: 400 clamp(16px, 1.2vw, 18px)/1.55 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.72); text-wrap: pretty; }
+.lc-text b { color: var(--lc-fg); font-weight: 500; }
+.lc-meta { margin: 0; font: 400 15px/1.5 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.6); }
+.lc-meta b { color: var(--lc-fg); font-weight: 500; }
+.lc-notice { margin: 0; font: 500 16px/1.45 var(--lc-font); color: var(--lc-danger); }
+.lc-foot { display: flex; flex-wrap: wrap; gap: 8px 24px; padding-top: 16px; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+
+/* ── Botón tipo línea ───────────────────────────────────────────────────── */
+.lc-line {
+    position: relative;
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    min-height: 48px;
+    padding: 0.3em 0 0.38em;
+    background: none;
+    border: 0;
+    color: var(--lc-fg);
+    font: 500 clamp(16px, 1.2vw, 18px)/1 var(--lc-display);
+    letter-spacing: -0.015em;
+    cursor: pointer;
+}
+.lc-line::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 8px;
+    height: 1px;
+    background: rgba(var(--lc-fg-rgb), 0.24);
+}
+.lc-line--main { color: var(--lc-accent); }
+.lc-line--main::after { height: 2px; background: var(--lc-accent); }
+.lc-line--danger { color: var(--lc-danger); }
+.lc-line--danger::after { background: var(--lc-danger); opacity: 0.5; }
+.lc-line:disabled { opacity: 0.4; cursor: default; }
+.lc-line:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: 4px; }
+
+/* ── Lista de personal: una fila por persona ────────────────────────────── */
+.lc-staff { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-staff li { border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-person {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 68px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--lc-fg);
+    text-align: left;
+    cursor: pointer;
+    transition: padding 0.4s var(--lc-ease), color 0.3s var(--lc-ease);
+}
+.lc-person-name { font: 500 clamp(22px, 2.2vw, 32px)/1.1 var(--lc-display); letter-spacing: -0.03em; }
+.lc-person-role { font: 500 14px/1 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.58); }
+.lc-person:active:not(:disabled) { padding-left: 10px; color: var(--lc-accent); }
+@media (hover: hover) { .lc-person:hover:not(:disabled) { padding-left: 10px; color: var(--lc-accent); } }
+.lc-person:disabled { opacity: 0.4; cursor: default; }
+.lc-person:disabled .lc-person-role { color: var(--lc-danger); }
+.lc-person:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: 2px; }
+
+/* ── Teclado numérico: grilla de líneas, sin teclas en caja ─────────────── */
+.lc-keypad { display: grid; gap: 22px; width: min(100%, 380px); }
+.lc-dots { display: flex; gap: 14px; margin: 0; min-height: 16px; }
+.lc-dot { width: 14px; height: 2px; background: rgba(var(--lc-fg-rgb), 0.24); transition: background 0.2s; }
+.lc-dot--on { background: var(--lc-accent); }
+.lc-keys {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-top: 1px solid rgba(var(--lc-fg-rgb), 0.14);
+    border-left: 1px solid rgba(var(--lc-fg-rgb), 0.14);
+}
+.lc-key {
+    min-height: clamp(60px, 9vh, 80px);
+    background: none;
+    border: 0;
+    border-right: 1px solid rgba(var(--lc-fg-rgb), 0.14);
+    border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14);
+    color: var(--lc-fg);
+    font: 500 clamp(26px, 3vw, 34px)/1 var(--lc-display);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.lc-key--soft { font: 500 15px/1 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.64); }
+.lc-key:active { color: var(--lc-accent); background: rgba(var(--lc-fg-rgb), 0.05); }
+.lc-key:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: -2px; }
+
+/* ── Plano ──────────────────────────────────────────────────────────────── */
+.lc-floor { display: grid; gap: 16px; }
+.lc-tabs { display: flex; flex-wrap: wrap; gap: 4px 28px; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-tab {
+    position: relative;
+    min-height: 52px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: rgba(var(--lc-fg-rgb), 0.5);
+    font: 500 clamp(17px, 1.3vw, 20px)/1 var(--lc-display);
+    cursor: pointer;
+}
+.lc-tab::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--lc-accent); transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.5s var(--lc-ease); }
+.lc-tab--on { color: var(--lc-fg); }
+.lc-tab--on::after { transform: scaleX(1); }
+.lc-floor-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 28px; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-floor-bar .lc-tabs { border-bottom: 0; }
+.lc-floor-name { margin: 0; min-height: 52px; display: flex; align-items: center; font: 500 clamp(17px, 1.3vw, 20px)/1 var(--lc-display); letter-spacing: -0.015em; }
+.lc-views { display: flex; gap: 4px 20px; }
+.lc-view {
+    min-height: 52px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: rgba(var(--lc-fg-rgb), 0.5);
+    font: 500 14px/1 var(--lc-font);
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.lc-view--on { color: var(--lc-accent); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.lc-view:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: 3px; }
+.lc-tables { list-style: none; margin: 0; padding: 0; }
+.lc-tables li { border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-person--on { padding-left: 10px; color: var(--lc-accent); }
+.lc-plan { display: block; width: 100%; max-height: calc(100svh - 240px); font-family: var(--lc-display); user-select: none; -webkit-user-select: none; }
+.lc-plan-floor { fill: rgba(var(--lc-fg-rgb), 0.025); stroke: rgba(var(--lc-fg-rgb), 0.3); stroke-width: 0.04; }
+.lc-plan-wall { stroke: var(--lc-fg); stroke-width: 0.22; stroke-linecap: square; }
+.lc-plan-table { cursor: pointer; outline: none; }
+.lc-plan-top { fill: var(--lc-bg); stroke: rgba(var(--lc-fg-rgb), 0.7); stroke-width: 0.06; }
+.lc-plan-chair { fill: rgba(var(--lc-fg-rgb), 0.28); }
+.lc-plan-name { fill: var(--lc-fg); font-weight: 500; letter-spacing: -0.03em; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.lc-plan-table--on .lc-plan-top, .lc-plan-table:focus-visible .lc-plan-top { stroke: var(--lc-accent); stroke-width: 0.12; }
+.lc-plan-table--on .lc-plan-chair { fill: var(--lc-accent); }
+.lc-plan-label { fill: rgba(var(--lc-fg-rgb), 0.6); font: 400 0.62px var(--lc-font); text-anchor: middle; dominant-baseline: central; }
+
+/* ── Responsive ─────────────────────────────────────────────────────────── */
+@media (max-width: 760px) {
+    .lc-split { grid-template-columns: minmax(0, 1fr); }
+    .lc-keypad { width: 100%; }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+    .lc-body { padding-top: 16px; }
+    .lc-key { min-height: 48px; }
+    .lc-title { font-size: clamp(28px, 6vh, 44px); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .lc-person, .lc-tab::after, .lc-dot { transition: none; }
+}

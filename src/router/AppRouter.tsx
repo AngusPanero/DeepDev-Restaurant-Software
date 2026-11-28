@@ -1,4 +1,5 @@
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import type { ReactNode } from "react";
+import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
 import { SessionProvider } from "../contexts/SessionContext";
 import Footer from "../footer/Footer";
 import NavBarCorporate from "../navbar/NavBarCorporate";
@@ -19,15 +20,29 @@ import PoliticaPrivacidad from "../PoliticasGenerales/PoliticasPrivacidad";
 import UserDashboard from "../user/UserDashboard";
 import TerminosCondiciones from "../PoliticasGenerales/TerminosCondiciones";
 import SuperAdminDashboard from "../superAdmin/SuperAdminDashboard";
+import LocalDevice from "../local/LocalDevice";
 /* import MaintenanceGate from "../maintenance/MaintenanceGate"; */
+
+// Rutas a pantalla completa: sin navbar, sin footer y sin banner de cookies.
+// Ruta exacta o ruta + "/" (así una página futura como /locales no se esconde).
+const BARE_PATHS = ["/local"];
+
+// Va dentro del <Router>: AppRouter no puede leer la ruta porque está por fuera
+const SiteChrome = ({ children }: { children: ReactNode }) => {
+    const { pathname } = useLocation();
+    const bare = BARE_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+    return bare ? null : <>{children}</>;
+};
 
 const AppRouter = () => {
     return (
         <Router>
             {/* <MaintenanceGate> */}
             <SessionProvider>
-                <Cookies />
-                <NavBarCorporate />
+                <SiteChrome>
+                    <Cookies />
+                    <NavBarCorporate />
+                </SiteChrome>
                 <Routes>
                     <Route path="/" element={<Home />} />
                     <Route path="/lab" element={<Lab />} />
@@ -42,15 +57,18 @@ const AppRouter = () => {
                     <Route path="/error" element={<Error errorMessage="Error 404: Página no encontrada" />} />
                     <Route path="/ok" element={<ProcessOk processMessage="Proceso completado con éxito" />} /> */}
                     {/* Tiene Acceso solo el admin con la prop pasada */}
-                    <Route path="/admin" element={<PrivateRoute adminOnly={true}><AdminDashboard /></PrivateRoute>} />
+                    <Route path="/local" element={<LocalDevice />} />
+                    <Route path="/admin" element={<PrivateRoute role="admin"><AdminDashboard /></PrivateRoute>} />
                     <Route path="/superadmin" element={<PrivateRoute role="superadmin"><SuperAdminDashboard /></PrivateRoute>} />
                     <Route path="/dashboard" element={<PrivateRoute role="cliente"><UserDashboard /></PrivateRoute>} />
                 </Routes>
-                <Footer />
+                <SiteChrome>
+                    <Footer />
+                </SiteChrome>
             </SessionProvider>
             {/* </MaintenanceGate> */}
         </Router>
-    );  
+    );
 }
 
-export default AppRouter;   
+export default AppRouter;
