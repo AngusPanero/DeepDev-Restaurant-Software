@@ -50,7 +50,6 @@
 /* ── Barra con pestañas ─────────────────────────────────────────────────── */
 .sa-bar {
     position: sticky;
-    /* top: var(--sa-top); */
     z-index: 10;
     background: var(--sa-bg);
     border-bottom: 1px solid rgba(var(--sa-fg-rgb), 0.14);
@@ -338,6 +337,29 @@ p.sa-status { margin: 0; font: 500 15px/1 var(--sa-font); }
     border-top: 1px solid rgba(var(--sa-fg-rgb), 0.14);
     border-bottom: 1px solid rgba(var(--sa-fg-rgb), 0.14);
 }
+
+/* ── Datos en fila (ficha y monitoreo) ──────────────────────────────────── */
+.sa-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: 24px clamp(20px, 3vw, 40px);
+    padding: 22px 0;
+    border-top: 1px solid rgba(var(--sa-fg-rgb), 0.14);
+    border-bottom: 1px solid rgba(var(--sa-fg-rgb), 0.14);
+}
+.sa-facts .sa-label { margin: 0 0 10px; }
+.sa-fact {
+    margin: 0;
+    font: 500 clamp(28px, 2.6vw, 44px)/1 var(--sa-display);
+    letter-spacing: -0.035em;
+    font-variant-numeric: tabular-nums;
+}
+.sa-fact--small { font-size: clamp(17px, 1.3vw, 20px); line-height: 1.35; letter-spacing: -0.015em; }
+.sa-dim { color: rgba(var(--sa-fg-rgb), 0.4); }
+.sa-root .accent { color: var(--sa-accent); }
+.sa-root .danger { color: var(--sa-danger); }
+.sa-list-row--3 { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 2fr); }
+.sa-row-name--small { font-size: clamp(16px, 1.2vw, 19px); }
 
 /* ── Responsive ─────────────────────────────────────────────────────────── */
 @media (max-width: 860px) {

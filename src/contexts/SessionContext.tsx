@@ -16,7 +16,7 @@ export type Role = "superadmin" | "admin" | "encargado" | "repartidor" | "client
 // TODO (Angus): ajustar las rutas cuando existan las pantallas de cada perfil.
 export const ROLE_HOME: Record<Role, string> = {
     superadmin: "/superadmin", // panel de DeepDev (no confundir con el admin dueño del restaurante)
-    admin:      "/panel",
+    admin:      "/admin",      // panel del dueño del restaurante
     encargado:  "/caja",
     repartidor: "/reparto",
     cliente:    "/dashboard",
@@ -232,8 +232,8 @@ export const SessionProvider = ({ children }: ProviderProps) => {
             return;
         }
 
-        // Cuenta baneada o restaurante suspendido: el mismo aviso ("cuenta suspendida, escribinos")
-        if (serverCode === "auth/user-banned" || serverCode === "TENANT_SUSPENDED") {
+        // Cuenta baneada o restaurante desactivado: el mismo aviso ("cuenta suspendida, escribinos")
+        if (serverCode === "auth/user-banned" || serverCode === "RESTAURANT_DISABLED") {
             setError(tx.loginBanned);
             return;
         }

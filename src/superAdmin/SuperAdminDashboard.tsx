@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import axios from "axios";
 import Loader from "../loader/Loader";
 import Error from "../processMessages/Error";
@@ -19,23 +19,27 @@ const http = axios.create({ baseURL: API, withCredentials: true, timeout: 20000 
 
 // ── Tipos de lo que devuelve el back ──────────────────────────────────────────
 type Country = "ES" | "CH" | "AR";
-type Plan = "web" | "web_app";
-type TenantStatus = "active" | "suspended";
+type Product = "web" | "web_app";
+type Status = "active" | "disabled";
 
-interface TenantRow {
-    id: string; name: string; country: Country; contactEmail: string; plan: Plan;
-    modules: string[]; status: TenantStatus; createdAt: string; branches: number;
+interface Restaurant {
+    name: string; legalName: string | null; country: Country; contactEmail: string;
+    product: Product; modules: string[]; maxBranches: number; branchCount: number;
+    status: Status; disabledReason: string | null; disabledAt: string | null; createdAt: string;
 }
-interface TenantList { page: number; pages: number; total: number; items: TenantRow[] }
-interface BranchRow {
-    id: string; name: string; timezone: string; currency: string; languages: string[]; status: string;
-    address: { street: string; city: string; postalCode: string | null; country: Country };
-}
+interface BranchRow { id: string; name: string; city: string | null; street: string | null; timezone: string; languages: string[]; status: string }
 interface EmployeeRow { id: string; name: string; role: string; branchIds: string[]; active: boolean }
-interface TenantDetail {
-    tenant: TenantRow & { legalName: string | null };
-    branches: BranchRow[];
-    employees: EmployeeRow[];
+interface RestaurantData { currency: string; restaurant: Restaurant | null; branches?: BranchRow[]; employees?: EmployeeRow[] }
+interface Check { ok: boolean; ms?: number }
+interface Monitor {
+    generatedAt: string;
+    health: { api: { ok: boolean; uptimeMin: number; memoryMb: number }; database: Check; firebase: Check; mail: Check & { code?: string | null }; currency: string };
+    security: {
+        incidentsLast7d: number; activeLoginLocks: number; activeAccessKeyLocks: number; blockedIps: number;
+        recentIncidents: { type: string; zone: string; action: string; ip: string | null; at: string }[];
+    };
+    activity: { section: string; result: string; summary: string | null; by: string | null; at: string }[];
+    hardware: { printers: unknown[]; devices: unknown[]; pending: boolean };
 }
 
 // ── Catálogos (los mismos valores que validan los modelos del back) ───────────
@@ -46,29 +50,29 @@ const MODULES: { id: string; label: string }[] = [
     { id: "delivery", label: "Delivery" },
     { id: "reservas", label: "Reservas" },
     { id: "fidelizacion", label: "Fidelización" },
-    { id: "multi_local", label: "Multi-local" },
 ];
-const PLANS: { id: Plan; label: string }[] = [
-    { id: "web", label: "Web" },
-    { id: "web_app", label: "Web + App" },
+const PRODUCTS: { id: Product; label: string; hint: string }[] = [
+    { id: "web", label: "Web", hint: "Landing + software por navegador" },
+    { id: "web_app", label: "Web + App", hint: "Además, apps de cliente y repartidor" },
 ];
 const LANGUAGES = ["es", "en", "de", "it", "fr"] as const;
+const MAX_BRANCHES = 20;
 
-// Valores por defecto según el país. La zona horaria se puede cambiar (Canarias).
+// La moneda NO se elige: la fija el servidor (CURRENCY). El país tiene que coincidir.
 const COUNTRY_DEFAULTS: Record<Country, { label: string; currency: string; timezones: string[]; languages: string[] }> = {
     ES: { label: "España", currency: "EUR", timezones: ["Europe/Madrid", "Atlantic/Canary"], languages: ["es", "en"] },
     CH: { label: "Suiza", currency: "CHF", timezones: ["Europe/Zurich"], languages: ["de", "en", "fr", "it"] },
     AR: { label: "Argentina", currency: "ARS", timezones: ["America/Argentina/Buenos_Aires", "America/Argentina/Cordoba", "America/Argentina/Mendoza"], languages: ["es"] },
 };
+const ROLE_LABELS: Record<string, string> = { admin: "Dueño", encargado: "Encargado", camarero: "Camarero", cocina: "Cocina", barra: "Barra", repartidor: "Repartidor" };
 
 const FIELD_LABELS: Record<string, string> = {
-    "tenant.name": "nombre del restaurante", "tenant.legalName": "razón social", "tenant.contactEmail": "mail de contacto",
-    "tenant.country": "país", "tenant.plan": "plan", "tenant.modules": "módulos",
+    "restaurant.name": "nombre del restaurante", "restaurant.legalName": "razón social", "restaurant.contactEmail": "mail de contacto",
+    "restaurant.country": "país", "restaurant.product": "producto", "restaurant.modules": "módulos", "restaurant.maxBranches": "locales comprados",
     "branch.name": "nombre del local", "branch.address.street": "dirección", "branch.address.city": "ciudad",
-    "branch.address.postalCode": "código postal", "branch.timezone": "zona horaria", "branch.currency": "moneda",
-    "branch.languages": "idiomas", "owner.name": "nombre del dueño", "owner.email": "mail del dueño",
-    name: "nombre", "address.street": "dirección", "address.city": "ciudad", "address.postalCode": "código postal",
-    timezone: "zona horaria", currency: "moneda", languages: "idiomas", modules: "módulos",
+    "branch.address.postalCode": "código postal", "branch.timezone": "zona horaria", "branch.languages": "idiomas",
+    "owner.name": "nombre del dueño", "owner.email": "mail del dueño",
+    disabledReason: "motivo", maxBranches: "locales comprados", modules: "módulos", product: "producto",
 };
 
 const SIGN_CODES = ["CLAVE_INCORRECTA", "CLAVE_BLOQUEADA", "CLAVE_NO_CONFIGURADA", "ERROR_INTERNO"];
@@ -76,62 +80,42 @@ const PIN_RE = /^\d{4}$/;
 
 // ── Errores del back → texto para el panel ────────────────────────────────────
 // Nunca se loguea el error entero: error.config.data lleva la clave de firma.
-// sessionLost: 401/403 que no son de la firma → la sesión ya no sirve.
 function readApiError(err: any): { message: string; sessionLost: boolean } {
     const data = err?.response?.data;
     const status: number | undefined = err?.response?.status;
     console.error("SuperAdmin API:", status, data?.code || data?.message);
 
-    if (SIGN_CODES.includes(data?.message) && typeof data?.detail === "string") {
-        return { message: data.detail, sessionLost: false };
-    }
+    if (SIGN_CODES.includes(data?.message) && typeof data?.detail === "string") return { message: data.detail, sessionLost: false };
     switch (data?.code) {
-        case "OWNER_EMAIL_IN_USE":
-            return { message: "Ese mail ya tiene una cuenta. El dueño necesita un mail que no esté registrado.", sessionLost: false };
-        case "MODULE_REQUIRED":
-            return { message: "Para sumar otro local, primero activá el módulo Multi-local.", sessionLost: false };
-        case "BRANCH_NAME_IN_USE":
-            return { message: "Ese restaurante ya tiene un local con ese nombre.", sessionLost: false };
-        case "OWNER_NOT_FOUND":
-            return { message: "Este restaurante no tiene una cuenta de dueño activa.", sessionLost: false };
-        case "NOT_FOUND":
-            return { message: "No existe (o ya no existe) ese restaurante.", sessionLost: false };
+        case "OWNER_EMAIL_IN_USE": return { message: "Ese mail ya tiene una cuenta. El dueño necesita un mail que no esté registrado.", sessionLost: false };
+        case "RESTAURANT_EXISTS": return { message: "Esta instalación ya tiene su restaurante.", sessionLost: false };
+        case "COUNTRY_CURRENCY_MISMATCH": return { message: `El servidor está configurado en ${data.currency}: el país tiene que corresponder a esa moneda.`, sessionLost: false };
+        case "BRANCHES_ABOVE_LIMIT": return { message: `Ya tiene ${data.branchCount} locales creados: el tope no puede quedar por debajo.`, sessionLost: false };
+        case "OWNER_NOT_FOUND": return { message: "No hay una cuenta de dueño activa.", sessionLost: false };
+        case "MAIL_COOLDOWN": return { message: "Ya se mandó un mail a esa casilla hace menos de un minuto. Esperá y probá de nuevo.", sessionLost: false };
+        case "FIREBASE_LIMIT": return { message: "Firebase frenó los envíos a esa casilla por demasiados pedidos seguidos. Probá en una hora.", sessionLost: false };
+        case "MAIL_FAILED": return { message: `El servidor de mail rechazó el envío (${data.reason}). Revisá el estado en Monitoreo.`, sessionLost: false };
+        case "NOT_FOUND": return { message: "Todavía no se dio de alta el restaurante.", sessionLost: false };
         case "VALIDATION_ERROR": {
             const fields: { path: string }[] = Array.isArray(data.fields) ? data.fields : [];
             const names = [...new Set(fields.map((f) => FIELD_LABELS[f.path] ?? f.path))];
             return { message: names.length ? `Revisá: ${names.join(", ")}.` : "Hay datos inválidos.", sessionLost: false };
         }
     }
-    if (status === 401 || status === 403) {
-        return { message: "Tu sesión ya no es válida. Volvé a iniciar sesión.", sessionLost: true };
-    }
+    if (status === 401 || status === 403) return { message: "Tu sesión ya no es válida. Volvé a iniciar sesión.", sessionLost: true };
     if (err?.code === "ECONNABORTED") return { message: "El servidor tardó demasiado. Probá de nuevo.", sessionLost: false };
     return { message: "No se pudo completar la acción. Probá de nuevo.", sessionLost: false };
 }
 
-// ── Contexto que reciben las secciones ────────────────────────────────────────
-type Go = (id: "restaurantes" | "alta") => void;
-type Ctx = {
-    onSessionLost: () => void;
-    openTenantId: string | null;
-    setOpenTenantId: (id: string | null) => void;
-};
+type Ctx = { onSessionLost: () => void };
 
-// ── Clave de firma (4 dígitos) ────────────────────────────────────────────────
+// ── Piezas comunes ────────────────────────────────────────────────────────────
 function PinField({ value, onChange, id }: { value: string; onChange: (v: string) => void; id: string }) {
     return (
         <label className="sa-field sa-field--pin" htmlFor={id}>
             <span className="sa-label">Clave de firma</span>
-            <input
-                id={id}
-                className="sa-input"
-                type="password"
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={4}
-                value={value}
-                onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 4))}
-            />
+            <input id={id} className="sa-input" type="password" inputMode="numeric" autoComplete="off" maxLength={4}
+                value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 4))} />
         </label>
     );
 }
@@ -140,429 +124,124 @@ function Notice({ kind, children }: { kind: "error" | "ok"; children: ReactNode 
     return <p className={`sa-notice sa-notice--${kind}`} role={kind === "error" ? "alert" : "status"}>{children}</p>;
 }
 
-// ── Campos de un local (alta y nuevo local) ───────────────────────────────────
-interface BranchForm {
-    name: string; street: string; city: string; postalCode: string;
-    timezone: string; currency: string; languages: string[];
-}
-const emptyBranch = (country: Country): BranchForm => ({
-    name: "", street: "", city: "", postalCode: "",
-    timezone: COUNTRY_DEFAULTS[country].timezones[0],
-    currency: COUNTRY_DEFAULTS[country].currency,
-    languages: COUNTRY_DEFAULTS[country].languages,
-});
-const branchPayload = (b: BranchForm) => ({
-    name: b.name.trim(),
-    address: { street: b.street.trim(), city: b.city.trim(), ...(b.postalCode.trim() ? { postalCode: b.postalCode.trim() } : {}) },
-    timezone: b.timezone,
-    currency: b.currency,
-    languages: b.languages,
-    defaultLanguage: b.languages[0],
-});
-
 const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+const fmtDate = (iso: string | null) => (iso ? new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) : "—");
 
-function BranchFields({ value, onChange, country, prefix }: { value: BranchForm; onChange: (b: BranchForm) => void; country: Country; prefix: string }) {
-    const set = <K extends keyof BranchForm>(k: K, v: BranchForm[K]) => onChange({ ...value, [k]: v });
+function ModulesField({ value, onChange, prefix }: { value: string[]; onChange: (v: string[]) => void; prefix: string }) {
     return (
-        <div className="sa-grid">
-            <label className="sa-field"><span className="sa-label">Nombre del local</span>
-                <input className="sa-input" maxLength={120} value={value.name} onChange={(e) => set("name", e.target.value)} placeholder="Centro" required />
-            </label>
-            <label className="sa-field"><span className="sa-label">Dirección</span>
-                <input className="sa-input" maxLength={160} value={value.street} onChange={(e) => set("street", e.target.value)} required />
-            </label>
-            <label className="sa-field"><span className="sa-label">Ciudad</span>
-                <input className="sa-input" maxLength={80} value={value.city} onChange={(e) => set("city", e.target.value)} required />
-            </label>
-            <label className="sa-field"><span className="sa-label">Código postal</span>
-                <input className="sa-input" maxLength={12} value={value.postalCode} onChange={(e) => set("postalCode", e.target.value)} />
-            </label>
-            <label className="sa-field"><span className="sa-label">Zona horaria</span>
-                <select className="sa-input" value={value.timezone} onChange={(e) => set("timezone", e.target.value)}>
-                    {COUNTRY_DEFAULTS[country].timezones.map((tz) => <option key={tz} value={tz}>{tz}</option>)}
-                </select>
-            </label>
-            <label className="sa-field"><span className="sa-label">Moneda</span>
-                <select className="sa-input" value={value.currency} onChange={(e) => set("currency", e.target.value)}>
-                    {["EUR", "CHF", "ARS", "USD"].map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-            </label>
-            <fieldset className="sa-field sa-field--wide sa-choices">
-                <legend className="sa-label">Idiomas de la carta (el primero es el principal)</legend>
-                {LANGUAGES.map((l) => (
-                    <label key={l} className="sa-choice" htmlFor={`${prefix}-lang-${l}`}>
-                        <input
-                            id={`${prefix}-lang-${l}`}
-                            type="checkbox"
-                            checked={value.languages.includes(l)}
-                            onChange={() => {
-                                const next = toggle(value.languages, l);
-                                if (next.length) set("languages", next);
-                            }}
-                        />
-                        <span>{l.toUpperCase()}</span>
-                    </label>
-                ))}
-            </fieldset>
-        </div>
+        <fieldset className="sa-field sa-field--wide sa-choices">
+            <legend className="sa-label">Módulos comprados</legend>
+            {MODULES.map((m) => (
+                <label key={m.id} className="sa-choice" htmlFor={`${prefix}-${m.id}`}>
+                    <input id={`${prefix}-${m.id}`} type="checkbox" checked={value.includes(m.id)} onChange={() => onChange(toggle(value, m.id))} />
+                    <span>{m.label}</span>
+                </label>
+            ))}
+        </fieldset>
+    );
+}
+
+function ProductField({ value, onChange, name }: { value: Product; onChange: (v: Product) => void; name: string }) {
+    return (
+        <fieldset className="sa-field sa-choices">
+            <legend className="sa-label">Producto</legend>
+            {PRODUCTS.map((p) => (
+                <label key={p.id} className="sa-choice" title={p.hint}>
+                    <input type="radio" name={name} checked={value === p.id} onChange={() => onChange(p.id)} />
+                    <span>{p.label}</span>
+                </label>
+            ))}
+        </fieldset>
+    );
+}
+
+function BranchesField({ value, onChange, id }: { value: number; onChange: (v: number) => void; id: string }) {
+    return (
+        <label className="sa-field" htmlFor={id}>
+            <span className="sa-label">Locales comprados</span>
+            <input id={id} className="sa-input" type="number" min={1} max={MAX_BRANCHES} value={value}
+                onChange={(e) => onChange(Math.min(MAX_BRANCHES, Math.max(1, Math.floor(Number(e.target.value) || 1))))} />
+        </label>
     );
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-//  Sección: Restaurantes (listado + ficha)
+//  Sección: Restaurante (alta única o ficha)
 // ═════════════════════════════════════════════════════════════════════════════
-function TenantsSection({ go, ctx }: { go: Go; ctx: Ctx }) {
-    const [query, setQuery] = useState("");
-    const [status, setStatus] = useState<"" | TenantStatus>("");
-    const [page, setPage] = useState(1);
-    const [list, setList] = useState<TenantList | null>(null);
-    const [loading, setLoading] = useState(true);
+function RestaurantSection({ ctx }: { ctx: Ctx }) {
+    const [data, setData] = useState<RestaurantData | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const { onSessionLost, openTenantId, setOpenTenantId } = ctx;
-
-    const load = useCallback(async (q: string, st: string, p: number) => {
-        setLoading(true);
-        setError(null);
-        try {
-            const { data } = await http.get<TenantList>("/superadmin/tenants", {
-                params: { ...(q ? { q } : {}), ...(st ? { status: st } : {}), page: p },
-            });
-            setList(data);
-        } catch (err) {
-            const e = readApiError(err);
-            if (e.sessionLost) return onSessionLost();
-            setError(e.message);
-        } finally {
-            setLoading(false);
-        }
-    }, [onSessionLost]);
-
-    // Búsqueda con espera de 350 ms para no pedir en cada tecla
-    useEffect(() => {
-        const t = setTimeout(() => load(query.trim(), status, page), 350);
-        return () => clearTimeout(t);
-    }, [query, status, page, load]);
-
-    if (openTenantId) {
-        return (
-            <TenantDetailView
-                tenantId={openTenantId}
-                onBack={() => { setOpenTenantId(null); load(query.trim(), status, page); }}
-                onSessionLost={onSessionLost}
-            />
-        );
-    }
-
-    return (
-        <section className="sa-section" aria-labelledby="sa-tenants-title">
-            <header className="sa-head">
-                <div>
-                    <p className="sa-kicker"><span>01</span> / Restaurantes</p>
-                    <h1 id="sa-tenants-title" className="sa-title">Restaurantes</h1>
-                </div>
-                <button type="button" className="sa-line" onClick={() => go("alta")}>Nuevo restaurante →</button>
-            </header>
-
-            <div className="sa-filters">
-                <label className="sa-field sa-field--grow"><span className="sa-label">Buscar por nombre o mail</span>
-                    <input className="sa-input" maxLength={60} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} />
-                </label>
-                <label className="sa-field"><span className="sa-label">Estado</span>
-                    <select className="sa-input" value={status} onChange={(e) => { setStatus(e.target.value as "" | TenantStatus); setPage(1); }}>
-                        <option value="">Todos</option>
-                        <option value="active">Activos</option>
-                        <option value="suspended">Suspendidos</option>
-                    </select>
-                </label>
-            </div>
-
-            {error && <Notice kind="error">{error}</Notice>}
-
-            {loading && !list ? <Loader /> : list && (
-                <>
-                    <p className="sa-meta">{list.total} {list.total === 1 ? "restaurante" : "restaurantes"}</p>
-                    {list.items.length === 0 ? (
-                        <p className="sa-empty">No hay restaurantes con ese filtro.</p>
-                    ) : (
-                        <ul className="sa-rows" aria-busy={loading}>
-                            {list.items.map((t) => (
-                                <li key={t.id}>
-                                    <button type="button" className="sa-row" onClick={() => setOpenTenantId(t.id)}>
-                                        <span className="sa-row-main">
-                                            <span className="sa-row-name">{t.name}</span>
-                                            <span className="sa-row-sub">{t.contactEmail}</span>
-                                        </span>
-                                        <span className="sa-row-cell">{COUNTRY_DEFAULTS[t.country]?.label ?? t.country}</span>
-                                        <span className="sa-row-cell">{PLANS.find((p) => p.id === t.plan)?.label ?? t.plan}</span>
-                                        <span className="sa-row-cell">{t.branches} {t.branches === 1 ? "local" : "locales"}</span>
-                                        <span className={`sa-row-cell sa-status sa-status--${t.status}`}>{t.status === "active" ? "Activo" : "Suspendido"}</span>
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                    {list.pages > 1 && (
-                        <nav className="sa-pager" aria-label="Páginas">
-                            <button type="button" className="sa-line" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>← Anterior</button>
-                            <span className="sa-meta">{list.page} / {list.pages}</span>
-                            <button type="button" className="sa-line" disabled={page >= list.pages} onClick={() => setPage((p) => p + 1)}>Siguiente →</button>
-                        </nav>
-                    )}
-                </>
-            )}
-        </section>
-    );
-}
-
-// ── Ficha de un restaurante ───────────────────────────────────────────────────
-type Pending = null | "status" | "modules" | "branch";
-
-function TenantDetailView({ tenantId, onBack, onSessionLost }: { tenantId: string; onBack: () => void; onSessionLost: () => void }) {
-    const [detail, setDetail] = useState<TenantDetail | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const [ok, setOk] = useState<string | null>(null);
-    const [pending, setPending] = useState<Pending>(null);
-    const [pin, setPin] = useState("");
-    const [busy, setBusy] = useState(false);
-    const [modules, setModules] = useState<string[]>([]);
-    const [plan, setPlan] = useState<Plan>("web");
-    const [branch, setBranch] = useState<BranchForm | null>(null);
 
     const load = useCallback(async () => {
         try {
-            const { data } = await http.get<TenantDetail>(`/superadmin/tenants/${encodeURIComponent(tenantId)}`);
-            setDetail(data);
-            setModules(data.tenant.modules);
-            setPlan(data.tenant.plan);
+            const { data } = await http.get<RestaurantData>("/superadmin/restaurant");
+            setData(data);
+            setError(null);
         } catch (err) {
             const e = readApiError(err);
-            if (e.sessionLost) return onSessionLost();
+            if (e.sessionLost) return ctx.onSessionLost();
             setError(e.message);
         }
-    }, [tenantId, onSessionLost]);
+    }, [ctx]);
 
     useEffect(() => { load(); }, [load]);
 
-    const startAction = (p: Pending) => {
-        setPending(p);
-        setPin("");
-        setError(null);
-        setOk(null);
-        if (p === "branch" && detail) setBranch(emptyBranch(detail.tenant.country));
-    };
-
-    // Toda acción firmada pasa por acá: la clave viaja una vez y se borra siempre
-    const submitSigned = async (e: FormEvent) => {
-        e.preventDefault();
-        if (!detail || !pending || busy) return;
-        if (!PIN_RE.test(pin)) { setError("La clave de firma tiene 4 dígitos."); return; }
-
-        setBusy(true);
-        setError(null);
-        try {
-            const url = `/superadmin/tenants/${encodeURIComponent(tenantId)}`;
-            if (pending === "status") {
-                const next: TenantStatus = detail.tenant.status === "active" ? "suspended" : "active";
-                const { data } = await http.patch(url, { status: next, pin });
-                setOk(next === "suspended"
-                    ? `Restaurante suspendido. Se cerraron ${data?.revokedSessions ?? 0} sesiones.`
-                    : "Restaurante reactivado.");
-            } else if (pending === "modules") {
-                await http.patch(url, { plan, modules, pin });
-                setOk("Plan y módulos guardados.");
-            } else if (pending === "branch" && branch) {
-                await http.post(`${url}/branches`, { ...branchPayload(branch), pin });
-                setOk("Local creado.");
-            }
-            setPending(null);
-            await load();
-        } catch (err) {
-            const ex = readApiError(err);
-            if (ex.sessionLost) return onSessionLost();
-            setError(ex.message);
-        } finally {
-            setPin("");
-            setBusy(false);
-        }
-    };
-
-    const resendAccess = async () => {
-        if (busy) return;
-        setBusy(true);
-        setError(null);
-        setOk(null);
-        try {
-            await http.post(`/superadmin/tenants/${encodeURIComponent(tenantId)}/owner/access-mail`, {});
-            setOk("Le reenviamos al dueño el mail para elegir su contraseña (máximo uno por minuto).");
-        } catch (err) {
-            const ex = readApiError(err);
-            if (ex.sessionLost) return onSessionLost();
-            setError(ex.message);
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    if (!detail) {
-        return (
-            <section className="sa-section">
-                <button type="button" className="sa-line" onClick={onBack}>← Restaurantes</button>
-                {error ? <Notice kind="error">{error}</Notice> : <Loader />}
-            </section>
-        );
-    }
-
-    const { tenant, branches, employees } = detail;
-    const suspended = tenant.status === "suspended";
-    const branchName = (id: string) => branches.find((b) => b.id === id)?.name ?? "—";
-
-    return (
-        <section className="sa-section" aria-labelledby="sa-detail-title">
-            <button type="button" className="sa-line" onClick={onBack}>← Restaurantes</button>
-
-            <header className="sa-head">
-                <div>
-                    <p className="sa-kicker"><span>{COUNTRY_DEFAULTS[tenant.country]?.label ?? tenant.country}</span> / {tenant.contactEmail}</p>
-                    <h1 id="sa-detail-title" className="sa-title">{tenant.name}</h1>
-                    {tenant.legalName && <p className="sa-meta">{tenant.legalName}</p>}
-                </div>
-                <p className={`sa-status sa-status--${tenant.status}`}>{suspended ? "Suspendido" : "Activo"}</p>
-            </header>
-
-            {error && <Notice kind="error">{error}</Notice>}
-            {ok && <Notice kind="ok">{ok}</Notice>}
-
-            <div className="sa-actions">
-                <button type="button" className="sa-line" onClick={() => startAction("modules")}>Plan y módulos</button>
-                <button type="button" className="sa-line" onClick={() => startAction("branch")}>Nuevo local</button>
-                <button type="button" className="sa-line" onClick={resendAccess} disabled={busy}>Reenviar acceso al dueño</button>
-                <button type="button" className={`sa-line ${suspended ? "" : "sa-line--danger"}`} onClick={() => startAction("status")}>
-                    {suspended ? "Reactivar" : "Suspender"}
-                </button>
-            </div>
-
-            {pending && (
-                <form className="sa-sign" onSubmit={submitSigned}>
-                    {pending === "status" && (
-                        <p className="sa-text">
-                            {suspended
-                                ? "El restaurante vuelve a funcionar: sus cuentas pueden iniciar sesión otra vez."
-                                : "Se cortan al instante las sesiones de todas sus cuentas y nadie del local puede entrar hasta reactivarlo."}
-                        </p>
-                    )}
-                    {pending === "modules" && (
-                        <div className="sa-grid">
-                            <fieldset className="sa-field sa-choices">
-                                <legend className="sa-label">Plan</legend>
-                                {PLANS.map((p) => (
-                                    <label key={p.id} className="sa-choice">
-                                        <input type="radio" name="sa-plan" checked={plan === p.id} onChange={() => setPlan(p.id)} />
-                                        <span>{p.label}</span>
-                                    </label>
-                                ))}
-                            </fieldset>
-                            <fieldset className="sa-field sa-field--wide sa-choices">
-                                <legend className="sa-label">Módulos</legend>
-                                {MODULES.map((m) => (
-                                    <label key={m.id} className="sa-choice">
-                                        <input type="checkbox" checked={modules.includes(m.id)} onChange={() => setModules((cur) => toggle(cur, m.id))} />
-                                        <span>{m.label}</span>
-                                    </label>
-                                ))}
-                            </fieldset>
-                        </div>
-                    )}
-                    {pending === "branch" && branch && (
-                        <BranchFields value={branch} onChange={setBranch} country={tenant.country} prefix="sa-new-branch" />
-                    )}
-
-                    <div className="sa-sign-bar">
-                        <PinField id="sa-detail-pin" value={pin} onChange={setPin} />
-                        <button type="submit" className="sa-line sa-line--main" disabled={busy}>{busy ? "Firmando…" : "Firmar y guardar"}</button>
-                        <button type="button" className="sa-line" onClick={() => { setPending(null); setPin(""); }}>Cancelar</button>
-                    </div>
-                </form>
-            )}
-
-            <div className="sa-block">
-                <p className="sa-kicker"><span>{String(branches.length).padStart(2, "0")}</span> / Locales</p>
-                <ul className="sa-list">
-                    {branches.map((b) => (
-                        <li key={b.id} className="sa-list-row">
-                            <span className="sa-row-name">{b.name}</span>
-                            <span className="sa-row-sub">{b.address.street}, {b.address.city}</span>
-                            <span className="sa-row-cell">{b.timezone}</span>
-                            <span className="sa-row-cell">{b.currency} · {b.languages.map((l) => l.toUpperCase()).join(" ")}</span>
-                        </li>
-                    ))}
-                </ul>
-            </div>
-
-            <div className="sa-block">
-                <p className="sa-kicker"><span>{String(employees.length).padStart(2, "0")}</span> / Personal</p>
-                <ul className="sa-list">
-                    {employees.map((e) => (
-                        <li key={e.id} className="sa-list-row">
-                            <span className="sa-row-name">{e.name}</span>
-                            <span className="sa-row-cell">{e.role}</span>
-                            <span className="sa-row-sub">{e.branchIds.map(branchName).join(", ") || "Todos los locales"}</span>
-                            <span className="sa-row-cell">{e.active ? "Activo" : "Baja"}</span>
-                        </li>
-                    ))}
-                </ul>
-            </div>
-        </section>
-    );
+    if (!data) return <section className="sa-section">{error ? <Notice kind="error">{error}</Notice> : <Loader />}</section>;
+    if (!data.restaurant) return <CreateRestaurant currency={data.currency} ctx={ctx} onCreated={load} />;
+    return <RestaurantView data={data as Required<RestaurantData> & { restaurant: Restaurant }} ctx={ctx} reload={load} />;
 }
 
-// ═════════════════════════════════════════════════════════════════════════════
-//  Sección: Alta de restaurante (restaurante + primer local + dueño)
-// ═════════════════════════════════════════════════════════════════════════════
-function CreateTenantSection({ go, ctx }: { go: Go; ctx: Ctx }) {
-    const [country, setCountry] = useState<Country>("ES");
+// ── Alta única ────────────────────────────────────────────────────────────────
+function CreateRestaurant({ currency, ctx, onCreated }: { currency: string; ctx: Ctx; onCreated: () => void }) {
+    // País inicial: el que corresponde a la moneda del servidor
+    const initial = ((Object.keys(COUNTRY_DEFAULTS) as Country[]).find((c) => COUNTRY_DEFAULTS[c].currency === currency) ?? "ES") as Country;
+    const [country, setCountry] = useState<Country>(initial);
     const [name, setName] = useState("");
     const [legalName, setLegalName] = useState("");
     const [contactEmail, setContactEmail] = useState("");
-    const [plan, setPlan] = useState<Plan>("web");
+    const [product, setProduct] = useState<Product>("web");
     const [modules, setModules] = useState<string[]>(["sala", "cocina"]);
-    const [branch, setBranch] = useState<BranchForm>(emptyBranch("ES"));
+    const [maxBranches, setMaxBranches] = useState(1);
+    const [branchName, setBranchName] = useState("");
+    const [street, setStreet] = useState("");
+    const [city, setCity] = useState("");
+    const [postalCode, setPostalCode] = useState("");
+    const [timezone, setTimezone] = useState(COUNTRY_DEFAULTS[initial].timezones[0]);
+    const [languages, setLanguages] = useState<string[]>(COUNTRY_DEFAULTS[initial].languages);
     const [ownerName, setOwnerName] = useState("");
     const [ownerEmail, setOwnerEmail] = useState("");
     const [pin, setPin] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    // Al cambiar de país se ajustan zona horaria, moneda e idiomas
     const changeCountry = (c: Country) => {
         setCountry(c);
-        setBranch((b) => ({ ...b, timezone: COUNTRY_DEFAULTS[c].timezones[0], currency: COUNTRY_DEFAULTS[c].currency, languages: COUNTRY_DEFAULTS[c].languages }));
+        setTimezone(COUNTRY_DEFAULTS[c].timezones[0]);
+        setLanguages(COUNTRY_DEFAULTS[c].languages);
     };
+    const mismatch = COUNTRY_DEFAULTS[country].currency !== currency;
 
     const submit = async (e: FormEvent) => {
         e.preventDefault();
         if (busy) return;
         if (!PIN_RE.test(pin)) { setError("La clave de firma tiene 4 dígitos."); return; }
-
         setBusy(true);
         setError(null);
         try {
-            const { data } = await http.post("/superadmin/tenants", {
-                tenant: {
-                    name: name.trim(),
-                    ...(legalName.trim() ? { legalName: legalName.trim() } : {}),
-                    country,
-                    contactEmail: contactEmail.trim(),
-                    plan,
-                    modules,
+            await http.post("/superadmin/restaurant", {
+                restaurant: {
+                    name: name.trim(), ...(legalName.trim() ? { legalName: legalName.trim() } : {}),
+                    country, contactEmail: contactEmail.trim(), product, modules, maxBranches,
                 },
-                branch: branchPayload(branch),
+                branch: {
+                    name: branchName.trim(),
+                    address: { street: street.trim(), city: city.trim(), ...(postalCode.trim() ? { postalCode: postalCode.trim() } : {}) },
+                    timezone, languages,
+                },
                 owner: { name: ownerName.trim(), email: ownerEmail.trim() },
                 pin,
             });
-            // Abre la ficha del restaurante recién creado
-            ctx.setOpenTenantId(typeof data?.tenantId === "string" ? data.tenantId : null);
-            go("restaurantes");
+            onCreated();
         } catch (err) {
             const ex = readApiError(err);
             if (ex.sessionLost) return ctx.onSessionLost();
@@ -577,78 +256,361 @@ function CreateTenantSection({ go, ctx }: { go: Go; ctx: Ctx }) {
         <section className="sa-section" aria-labelledby="sa-create-title">
             <header className="sa-head">
                 <div>
-                    <p className="sa-kicker"><span>02</span> / Alta</p>
-                    <h1 id="sa-create-title" className="sa-title">Nuevo restaurante</h1>
+                    <p className="sa-kicker"><span>01</span> / Alta única</p>
+                    <h1 id="sa-create-title" className="sa-title">Dar de alta el restaurante</h1>
                 </div>
+                <p className="sa-meta">Moneda del servidor: <span className="accent">{currency}</span></p>
             </header>
 
             <form className="sa-form" onSubmit={submit}>
                 <div className="sa-block">
-                    <p className="sa-kicker"><span>01</span> / Restaurante</p>
+                    <p className="sa-kicker"><span>01</span> / Restaurante y compra</p>
                     <div className="sa-grid">
                         <label className="sa-field"><span className="sa-label">Nombre comercial</span>
-                            <input className="sa-input" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} required />
-                        </label>
+                            <input className="sa-input" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} required /></label>
                         <label className="sa-field"><span className="sa-label">Razón social</span>
-                            <input className="sa-input" maxLength={160} value={legalName} onChange={(e) => setLegalName(e.target.value)} />
-                        </label>
+                            <input className="sa-input" maxLength={160} value={legalName} onChange={(e) => setLegalName(e.target.value)} /></label>
                         <label className="sa-field"><span className="sa-label">Mail de contacto</span>
-                            <input className="sa-input" type="email" maxLength={254} value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} required />
-                        </label>
+                            <input className="sa-input" type="email" maxLength={254} value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} required /></label>
                         <label className="sa-field"><span className="sa-label">País</span>
                             <select className="sa-input" value={country} onChange={(e) => changeCountry(e.target.value as Country)}>
                                 {(Object.keys(COUNTRY_DEFAULTS) as Country[]).map((c) => <option key={c} value={c}>{COUNTRY_DEFAULTS[c].label}</option>)}
-                            </select>
-                        </label>
-                        <fieldset className="sa-field sa-choices">
-                            <legend className="sa-label">Plan</legend>
-                            {PLANS.map((p) => (
-                                <label key={p.id} className="sa-choice">
-                                    <input type="radio" name="sa-new-plan" checked={plan === p.id} onChange={() => setPlan(p.id)} />
-                                    <span>{p.label}</span>
-                                </label>
-                            ))}
-                        </fieldset>
-                        <fieldset className="sa-field sa-field--wide sa-choices">
-                            <legend className="sa-label">Módulos</legend>
-                            {MODULES.map((m) => (
-                                <label key={m.id} className="sa-choice">
-                                    <input type="checkbox" checked={modules.includes(m.id)} onChange={() => setModules((cur) => toggle(cur, m.id))} />
-                                    <span>{m.label}</span>
-                                </label>
-                            ))}
-                        </fieldset>
+                            </select></label>
+                        <ProductField value={product} onChange={setProduct} name="sa-new-product" />
+                        <BranchesField value={maxBranches} onChange={setMaxBranches} id="sa-new-max" />
+                        <ModulesField value={modules} onChange={setModules} prefix="sa-new-mod" />
                     </div>
+                    {mismatch && <Notice kind="error">Este servidor cobra en {currency}: elegí el país que corresponde o revisá la variable CURRENCY.</Notice>}
                 </div>
 
                 <div className="sa-block">
                     <p className="sa-kicker"><span>02</span> / Primer local</p>
-                    <BranchFields value={branch} onChange={setBranch} country={country} prefix="sa-create" />
+                    <p className="sa-text">{maxBranches > 1
+                        ? `Los otros ${maxBranches - 1} locales los crea el dueño desde su perfil, cada uno con sus impresoras y su personal.`
+                        : "Si más adelante compra más locales, los crea el dueño desde su perfil, cada uno con sus impresoras y su personal."}</p>
+                    <div className="sa-grid">
+                        <label className="sa-field"><span className="sa-label">Nombre del local</span>
+                            <input className="sa-input" maxLength={120} value={branchName} onChange={(e) => setBranchName(e.target.value)} required /></label>
+                        <label className="sa-field"><span className="sa-label">Dirección</span>
+                            <input className="sa-input" maxLength={160} value={street} onChange={(e) => setStreet(e.target.value)} required /></label>
+                        <label className="sa-field"><span className="sa-label">Ciudad</span>
+                            <input className="sa-input" maxLength={80} value={city} onChange={(e) => setCity(e.target.value)} required /></label>
+                        <label className="sa-field"><span className="sa-label">Código postal</span>
+                            <input className="sa-input" maxLength={12} value={postalCode} onChange={(e) => setPostalCode(e.target.value)} /></label>
+                        <label className="sa-field"><span className="sa-label">Zona horaria</span>
+                            <select className="sa-input" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+                                {COUNTRY_DEFAULTS[country].timezones.map((tz) => <option key={tz} value={tz}>{tz}</option>)}
+                            </select></label>
+                        <fieldset className="sa-field sa-field--wide sa-choices">
+                            <legend className="sa-label">Idiomas de la carta (el primero es el principal)</legend>
+                            {LANGUAGES.map((l) => (
+                                <label key={l} className="sa-choice">
+                                    <input type="checkbox" checked={languages.includes(l)}
+                                        onChange={() => { const next = toggle(languages, l); if (next.length) setLanguages(next); }} />
+                                    <span>{l.toUpperCase()}</span>
+                                </label>
+                            ))}
+                        </fieldset>
+                    </div>
                 </div>
 
                 <div className="sa-block">
                     <p className="sa-kicker"><span>03</span> / Dueño</p>
-                    <p className="sa-text">
-                        Se crea su cuenta con un mail que no esté registrado. Le llega un enlace para elegir su contraseña;
-                        nadie más la conoce.
-                    </p>
+                    <p className="sa-text">Un solo dueño: el cliente que pagó. Le llega un enlace para elegir su contraseña; nadie más la conoce.</p>
                     <div className="sa-grid">
                         <label className="sa-field"><span className="sa-label">Nombre</span>
-                            <input className="sa-input" maxLength={80} value={ownerName} onChange={(e) => setOwnerName(e.target.value)} required />
-                        </label>
-                        <label className="sa-field"><span className="sa-label">Mail</span>
-                            <input className="sa-input" type="email" maxLength={254} value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} required />
-                        </label>
+                            <input className="sa-input" maxLength={80} value={ownerName} onChange={(e) => setOwnerName(e.target.value)} required /></label>
+                        <label className="sa-field"><span className="sa-label">Mail (sin cuenta previa)</span>
+                            <input className="sa-input" type="email" maxLength={254} value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} required /></label>
                     </div>
                 </div>
 
                 {error && <Notice kind="error">{error}</Notice>}
-
                 <div className="sa-sign-bar">
                     <PinField id="sa-create-pin" value={pin} onChange={setPin} />
-                    <button type="submit" className="sa-line sa-line--main" disabled={busy}>{busy ? "Creando…" : "Firmar y crear"}</button>
+                    <button type="submit" className="sa-line sa-line--main" disabled={busy || mismatch}>{busy ? "Creando…" : "Firmar y dar de alta"}</button>
                 </div>
             </form>
+        </section>
+    );
+}
+
+// ── Ficha del restaurante ─────────────────────────────────────────────────────
+type Pending = null | "purchase" | "disable" | "enable";
+
+function RestaurantView({ data, ctx, reload }: { data: Required<RestaurantData> & { restaurant: Restaurant }; ctx: Ctx; reload: () => Promise<void> }) {
+    const r = data.restaurant;
+    const [pending, setPending] = useState<Pending>(null);
+    const [pin, setPin] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [ok, setOk] = useState<string | null>(null);
+    const [product, setProduct] = useState<Product>(r.product);
+    const [modules, setModules] = useState<string[]>(r.modules);
+    const [maxBranches, setMaxBranches] = useState(r.maxBranches);
+    const [reason, setReason] = useState("");
+    const disabled = r.status === "disabled";
+    const branchName = (id: string) => data.branches.find((b) => b.id === id)?.name ?? "—";
+
+    const start = (p: Pending) => {
+        setPending(p); setPin(""); setError(null); setOk(null); setReason("");
+        setProduct(r.product); setModules(r.modules); setMaxBranches(r.maxBranches);
+    };
+
+    const submit = async (e: FormEvent) => {
+        e.preventDefault();
+        if (!pending || busy) return;
+        if (!PIN_RE.test(pin)) { setError("La clave de firma tiene 4 dígitos."); return; }
+        if (pending === "disable" && reason.trim().length < 3) { setError("Escribí el motivo de la desactivación."); return; }
+        setBusy(true);
+        setError(null);
+        try {
+            const body = pending === "purchase" ? { product, modules, maxBranches, pin }
+                : pending === "disable" ? { status: "disabled", disabledReason: reason.trim(), pin }
+                : { status: "active", pin };
+            const res = await http.patch("/superadmin/restaurant", body);
+            setOk(pending === "purchase" ? "Compra actualizada."
+                : pending === "disable" ? `Restaurante desactivado. Se cerraron ${res.data?.revokedSessions ?? 0} sesiones.`
+                : "Restaurante reactivado.");
+            setPending(null);
+            await reload();
+        } catch (err) {
+            const ex = readApiError(err);
+            if (ex.sessionLost) return ctx.onSessionLost();
+            setError(ex.message);
+        } finally {
+            setPin("");
+            setBusy(false);
+        }
+    };
+
+    const resend = async () => {
+        if (busy) return;
+        setBusy(true); setError(null); setOk(null);
+        try {
+            await http.post("/superadmin/restaurant/owner/access-mail", {});
+            setOk("Le reenviamos al dueño el mail para elegir su contraseña (máximo uno por minuto).");
+        } catch (err) {
+            const ex = readApiError(err);
+            if (ex.sessionLost) return ctx.onSessionLost();
+            setError(ex.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <section className="sa-section" aria-labelledby="sa-r-title">
+            <header className="sa-head">
+                <div>
+                    <p className="sa-kicker"><span>{COUNTRY_DEFAULTS[r.country]?.label ?? r.country}</span> / {r.contactEmail} · {data.currency}</p>
+                    <h1 id="sa-r-title" className="sa-title">{r.name}</h1>
+                    {r.legalName && <p className="sa-meta">{r.legalName}</p>}
+                </div>
+                <div>
+                    <p className={`sa-status sa-status--${disabled ? "suspended" : "active"}`}>{disabled ? "Desactivado" : "Activo"}</p>
+                    {disabled && <p className="sa-meta">{r.disabledReason} · {fmtDate(r.disabledAt)}</p>}
+                </div>
+            </header>
+
+            {error && <Notice kind="error">{error}</Notice>}
+            {ok && <Notice kind="ok">{ok}</Notice>}
+
+            <div className="sa-facts">
+                <div><p className="sa-label">Producto</p><p className="sa-fact">{PRODUCTS.find((p) => p.id === r.product)?.label}</p></div>
+                <div><p className="sa-label">Locales</p><p className="sa-fact">{r.branchCount} <span className="sa-dim">/ {r.maxBranches}</span></p></div>
+                <div><p className="sa-label">Módulos</p><p className="sa-fact sa-fact--small">{r.modules.map((m) => MODULES.find((x) => x.id === m)?.label ?? m).join(" · ") || "—"}</p></div>
+                <div><p className="sa-label">Alta</p><p className="sa-fact sa-fact--small">{fmtDate(r.createdAt)}</p></div>
+            </div>
+
+            <div className="sa-actions">
+                <button type="button" className="sa-line" onClick={() => start("purchase")}>Producto, módulos y locales</button>
+                <button type="button" className="sa-line" onClick={resend} disabled={busy}>Reenviar acceso al dueño</button>
+                <button type="button" className={`sa-line ${disabled ? "" : "sa-line--danger"}`} onClick={() => start(disabled ? "enable" : "disable")}>
+                    {disabled ? "Reactivar" : "Desactivar"}
+                </button>
+            </div>
+
+            {pending && (
+                <form className="sa-sign" onSubmit={submit}>
+                    {pending === "purchase" && (
+                        <div className="sa-grid">
+                            <ProductField value={product} onChange={setProduct} name="sa-edit-product" />
+                            <BranchesField value={maxBranches} onChange={setMaxBranches} id="sa-edit-max" />
+                            <ModulesField value={modules} onChange={setModules} prefix="sa-edit-mod" />
+                        </div>
+                    )}
+                    {pending === "disable" && (
+                        <>
+                            <p className="sa-text">Se cortan al instante las sesiones de todas sus cuentas y nadie del restaurante puede entrar. La web de pedidos queda cerrada. No se borra nada.</p>
+                            <label className="sa-field sa-field--grow"><span className="sa-label">Motivo (queda en la auditoría)</span>
+                                <input className="sa-input" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+                        </>
+                    )}
+                    {pending === "enable" && <p className="sa-text">El restaurante vuelve a funcionar tal como estaba.</p>}
+                    <div className="sa-sign-bar">
+                        <PinField id="sa-r-pin" value={pin} onChange={setPin} />
+                        <button type="submit" className="sa-line sa-line--main" disabled={busy}>{busy ? "Firmando…" : "Firmar y guardar"}</button>
+                        <button type="button" className="sa-line" onClick={() => { setPending(null); setPin(""); }}>Cancelar</button>
+                    </div>
+                </form>
+            )}
+
+            <div className="sa-block">
+                <p className="sa-kicker"><span>{String(data.branches.length).padStart(2, "0")}</span> / Locales (los gestiona el dueño)</p>
+                <ul className="sa-list">
+                    {data.branches.map((b) => (
+                        <li key={b.id} className="sa-list-row">
+                            <span className="sa-row-name">{b.name}</span>
+                            <span className="sa-row-sub">{[b.street, b.city].filter(Boolean).join(", ")}</span>
+                            <span className="sa-row-cell">{b.timezone}</span>
+                            <span className="sa-row-cell">{b.languages.map((l) => l.toUpperCase()).join(" ")}</span>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+
+            <div className="sa-block">
+                <p className="sa-kicker"><span>{String(data.employees.length).padStart(2, "0")}</span> / Personal</p>
+                <ul className="sa-list">
+                    {data.employees.map((e) => (
+                        <li key={e.id} className="sa-list-row">
+                            <span className="sa-row-name">{e.name}</span>
+                            <span className="sa-row-cell">{ROLE_LABELS[e.role] ?? e.role}</span>
+                            <span className="sa-row-sub">{e.branchIds.map(branchName).join(", ") || "Todos los locales"}</span>
+                            <span className="sa-row-cell">{e.active ? "Activo" : "Baja"}</span>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+        </section>
+    );
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  Sección: Monitoreo (sin datos sensibles: el back ya los manda enmascarados)
+// ═════════════════════════════════════════════════════════════════════════════
+const INCIDENT_LABELS: Record<string, string> = {
+    "unauthorized-admin-access": "Acceso indebido a zona admin",
+    "unauthorized-superadmin-access": "Acceso indebido al panel de DeepDev",
+};
+const ACTION_LABELS: Record<string, string> = { banned: "baneado", "already-banned": "ya estaba baneado", "skipped-admin": "admin (sin ban)", "ban-failed": "falló el ban" };
+// Errores típicos del SMTP, explicados (el back solo manda el código)
+const MAIL_ERRORS: Record<string, string> = {
+    EAUTH: "Usuario o clave SMTP incorrectos (revisá SMTP_USER y PASS_EMAIL)",
+    ETIMEDOUT: "El servidor SMTP no responde (host o puerto)",
+    ECONNECTION: "No se pudo conectar al SMTP (host o puerto)",
+    ESOCKET: "Error de conexión con el SMTP (puerto o SSL)",
+    EDNS: "No se encuentra el host SMTP",
+};
+const RESULT_LABELS: Record<string, string> = { ok: "ok", rejected: "rechazado", error: "error", bad_pin: "clave incorrecta", locked: "firma bloqueada" };
+
+function MonitorSection({ ctx }: { ctx: Ctx }) {
+    const [m, setM] = useState<Monitor | null>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    const load = useCallback(async () => {
+        try {
+            const { data } = await http.get<Monitor>("/superadmin/monitor");
+            setM(data);
+            setError(null);
+        } catch (err) {
+            const e = readApiError(err);
+            if (e.sessionLost) return ctx.onSessionLost();
+            setError(e.message);
+        }
+    }, [ctx]);
+
+    // Se actualiza sola cada 30 s mientras el panel está abierto y visible
+    useEffect(() => {
+        load();
+        const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, 30000);
+        return () => clearInterval(t);
+    }, [load]);
+
+    if (!m) return <section className="sa-section">{error ? <Notice kind="error">{error}</Notice> : <Loader />}</section>;
+
+    const checks: { label: string; c: Check; extra?: string }[] = [
+        { label: "API", c: m.health.api, extra: `${m.health.api.uptimeMin} min en línea · ${m.health.api.memoryMb} MB` },
+        { label: "Base de datos", c: m.health.database, extra: m.health.database.ms !== undefined ? `${m.health.database.ms} ms` : undefined },
+        { label: "Firebase", c: m.health.firebase, extra: m.health.firebase.ms !== undefined ? `${m.health.firebase.ms} ms` : undefined },
+        { label: "Mail", c: m.health.mail, extra: m.health.mail.ok ? "SMTP conectado" : MAIL_ERRORS[m.health.mail.code ?? ""] ?? `Error ${m.health.mail.code ?? ""}` },
+    ];
+    const counters: [string, number, boolean][] = [
+        ["Incidentes (7 días)", m.security.incidentsLast7d, m.security.incidentsLast7d > 0],
+        ["Logins bloqueados ahora", m.security.activeLoginLocks, m.security.activeLoginLocks > 0],
+        ["Claves de acceso bloqueadas", m.security.activeAccessKeyLocks, m.security.activeAccessKeyLocks > 0],
+        ["IPs bloqueadas (1 h)", m.security.blockedIps, m.security.blockedIps > 0],
+    ];
+
+    return (
+        <section className="sa-section" aria-labelledby="sa-m-title">
+            <header className="sa-head">
+                <div>
+                    <p className="sa-kicker"><span>02</span> / Monitoreo</p>
+                    <h1 id="sa-m-title" className="sa-title">Estado del sistema</h1>
+                </div>
+                <div>
+                    <p className="sa-meta">Actualizado {fmtDate(m.generatedAt)}</p>
+                    <button type="button" className="sa-line" onClick={load}>Actualizar</button>
+                </div>
+            </header>
+            {error && <Notice kind="error">{error}</Notice>}
+
+            <div className="sa-block">
+                <p className="sa-kicker"><span>01</span> / Servicios</p>
+                <ul className="sa-list">
+                    {checks.map((k) => (
+                        <li key={k.label} className="sa-list-row sa-list-row--3">
+                            <span className="sa-row-name">{k.label}</span>
+                            <span className={`sa-row-cell sa-status sa-status--${k.c.ok ? "active" : "suspended"}`}>{k.c.ok ? "Funciona" : "Con problemas"}</span>
+                            <span className="sa-row-sub">{k.extra ?? ""}</span>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+
+            <div className="sa-block">
+                <p className="sa-kicker"><span>02</span> / Seguridad</p>
+                <div className="sa-facts">
+                    {counters.map(([label, n, warn]) => (
+                        <div key={label}><p className="sa-label">{label}</p><p className={`sa-fact ${warn ? "danger" : ""}`}>{n}</p></div>
+                    ))}
+                </div>
+                {m.security.recentIncidents.length > 0 && (
+                    <ul className="sa-list">
+                        {m.security.recentIncidents.map((i, k) => (
+                            <li key={k} className="sa-list-row">
+                                <span className="sa-row-name sa-row-name--small">{INCIDENT_LABELS[i.type] ?? i.type}</span>
+                                <span className="sa-row-cell">{ACTION_LABELS[i.action] ?? i.action}</span>
+                                <span className="sa-row-sub">IP {i.ip ?? "—"}</span>
+                                <span className="sa-row-cell">{fmtDate(i.at)}</span>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+
+            <div className="sa-block">
+                <p className="sa-kicker"><span>03</span> / Hardware</p>
+                {m.hardware.pending
+                    ? <p className="sa-text">Las impresoras y los equipos de cada local aparecen acá cuando el dueño los empareja desde su perfil: última conexión, trabajos pendientes y fallidos.</p>
+                    : null}
+            </div>
+
+            <div className="sa-block">
+                <p className="sa-kicker"><span>04</span> / Acciones firmadas</p>
+                <ul className="sa-list">
+                    {m.activity.map((a, k) => (
+                        <li key={k} className="sa-list-row">
+                            <span className="sa-row-name sa-row-name--small">{a.summary ?? a.section}</span>
+                            <span className={`sa-row-cell ${a.result === "ok" ? "" : "danger"}`}>{RESULT_LABELS[a.result] ?? a.result}</span>
+                            <span className="sa-row-sub">{a.by ?? "—"}</span>
+                            <span className="sa-row-cell">{fmtDate(a.at)}</span>
+                        </li>
+                    ))}
+                </ul>
+            </div>
         </section>
     );
 }
@@ -657,14 +619,14 @@ function CreateTenantSection({ go, ctx }: { go: Go; ctx: Ctx }) {
 //  Panel
 // ═════════════════════════════════════════════════════════════════════════════
 const SECTIONS = [
-    { id: "restaurantes", label: "Restaurantes", render: (go: Go, ctx: Ctx) => <TenantsSection go={go} ctx={ctx} /> },
-    { id: "alta", label: "Alta de restaurante", render: (go: Go, ctx: Ctx) => <CreateTenantSection go={go} ctx={ctx} /> },
-] as const satisfies ReadonlyArray<{ id: string; label: string; render: (go: Go, ctx: Ctx) => ReactNode }>;
+    { id: "restaurante", label: "Restaurante", render: (ctx: Ctx) => <RestaurantSection ctx={ctx} /> },
+    { id: "monitoreo", label: "Monitoreo", render: (ctx: Ctx) => <MonitorSection ctx={ctx} /> },
+] as const satisfies ReadonlyArray<{ id: string; label: string; render: (ctx: Ctx) => ReactNode }>;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
 
 // Clave propia: no se pisa con la sección guardada del otro panel
-const STORAGE_KEY = "dd_superadmin_section";
+const STORAGE_KEY = "dd_superadmin_tab";
 const DEFAULT_SECTION: SectionId = SECTIONS[0].id;
 
 const isSectionId = (value: unknown): value is SectionId => SECTIONS.some((s) => s.id === value);
@@ -690,7 +652,6 @@ type AccessStatus = "checking" | "ok" | "threat" | "refresh" | "blocked" | "bann
 export default function SuperAdminDashboard() {
     const { theme } = UseTheme();
     const [active, setActive] = useState<SectionId>(readStoredSection);
-    const [openTenantId, setOpenTenantId] = useState<string | null>(null);
     const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
     // ── Verificación de acceso contra el servidor ─────────────────────────────
@@ -738,6 +699,7 @@ export default function SuperAdminDashboard() {
 
     // Si en medio del uso el back deja de reconocer la sesión, se cierra el panel
     const onSessionLost = useCallback(() => setAccess("denied"), []);
+    const ctx = useMemo<Ctx>(() => ({ onSessionLost }), [onSessionLost]);
 
     const selectSection = (id: SectionId) => {
         setActive(id);
@@ -790,7 +752,6 @@ export default function SuperAdminDashboard() {
 
     if (access !== "ok") return <Error errorMessage={"No autorizado, por favor inicia sesión."} />;
 
-    const ctx: Ctx = { onSessionLost, openTenantId, setOpenTenantId };
 
     return (
         <div className={`sa-root ${theme === "light" ? "theme-light" : "theme-dark"}`}>
@@ -810,7 +771,7 @@ export default function SuperAdminDashboard() {
                                     aria-controls={`sa-panel-${section.id}`}
                                     tabIndex={selected ? 0 : -1}
                                     className={`sa-tab ${selected ? "sa-tab--active" : ""}`}
-                                    onClick={() => { if (section.id === "restaurantes") setOpenTenantId(null); selectSection(section.id); }}
+                                    onClick={() => selectSection(section.id)}
                                     onKeyDown={(e) => handleKeyDown(e, index)}
                                 >
                                     {section.label}
@@ -822,7 +783,7 @@ export default function SuperAdminDashboard() {
             </div>
 
             <div className="sa-content" role="tabpanel" id={`sa-panel-${current.id}`} aria-labelledby={`sa-tab-${current.id}`}>
-                {current.render(selectSection, ctx)}
+                {current.render(ctx)}
             </div>
         </div>
     );

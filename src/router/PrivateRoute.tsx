@@ -33,7 +33,8 @@ const PrivateRoute = ({ children, role, adminOnly = false }: PrivateRouteProps) 
     // Clave estable para el efecto (un array nuevo en cada render lo dispararía en bucle)
     const allowedKey = (role ? (Array.isArray(role) ? role : [role]) : adminOnly ? ["superadmin"] : []).join(",");
     const allowed = allowedKey ? (allowedKey.split(",") as Role[]) : null;
-    const superadminZone = allowed?.includes("superadmin") === true;
+    // Zonas de panel (DeepDev y dueño): una visita sin sesión suma un strike a la IP
+    const protectedZone = allowed?.some((r) => r === "superadmin" || r === "admin") === true;
 
     useEffect(() => {
         let cancelled = false;
@@ -46,7 +47,7 @@ const PrivateRoute = ({ children, role, adminOnly = false }: PrivateRouteProps) 
             // Zona admin sin sesión: se le avisa al servidor, que cuenta la visita
             // por IP (10 en 1 hora → bloqueo temporal). No manda la cookie a
             // propósito, así nunca puede banear una cuenta desde acá.
-            if (superadminZone && !visitReported.current) {
+            if (protectedZone && !visitReported.current) {
                 visitReported.current = true;
                 axios
                     .post(`${import.meta.env.VITE_API_URL}/security/admin-visit`, { path: window.location.pathname }, { withCredentials: false })
@@ -122,7 +123,7 @@ const PrivateRoute = ({ children, role, adminOnly = false }: PrivateRouteProps) 
         return () => {
             cancelled = true;
         };
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- allowed y superadminZone salen de allowedKey
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- allowed y protectedZone salen de allowedKey
     }, [user, loading, allowedKey, pathname]);
 
     if (loading || status === "loading") {
