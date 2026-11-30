@@ -167,3 +167,7 @@
 .lc-oc-inline .lc-oc-options, .lc-oc-inline .lc-sp { border-left: 0; padding-left: 0; }
 @media (prefers-reduced-motion: reduce) { .lc-oc-qtykey::after { transition: none; } }
 .lc-oc-inline .lc-oc-hero { max-height: 160px; }
+/* Agotado (lo marcó cocina o barra) */
+.lc-oc-soldout { font: 500 12px/1 var(--lc-font); color: var(--st-parcial, #F2795A); }
+.lc-oc-tile:disabled .lc-oc-tile-img { filter: grayscale(1); opacity: 0.45; }
+.lc-sp-item:disabled { opacity: 0.45; cursor: default; }

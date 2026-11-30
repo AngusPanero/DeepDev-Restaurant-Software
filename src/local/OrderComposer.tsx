@@ -163,14 +163,14 @@ export function OrderComposer({ menu, draft, setDraft, sending, onSend, footExtr
                             const name = nameIn(it.names, langs);
                             return (
                                 <li key={it.id}>
-                                    <button type="button" className="lc-oc-tile" onClick={() => tap(it)}>
+                                    <button type="button" className="lc-oc-tile" disabled={it.soldOut} onClick={() => tap(it)}>
                                         {img
                                             ? <img className="lc-oc-tile-img" src={img} alt="" loading="lazy" decoding="async" />
                                             : <span className="lc-oc-tile-img lc-oc-tile-img--none" aria-hidden="true"><span>{name.slice(0, 1)}</span></span>}
                                         <span className="lc-oc-tile-name">{name}</span>
                                         <span className="lc-oc-tile-foot">
                                             <span className="lc-oc-tile-price">{money(it.priceCents, menu.currency)}</span>
-                                            {it.modifierGroups.length > 0 && <span className="lc-oc-more">opciones</span>}
+                                            {it.soldOut ? <span className="lc-oc-soldout">Agotado</span> : it.modifierGroups.length > 0 && <span className="lc-oc-more">opciones</span>}
                                         </span>
                                     </button>
                                 </li>
@@ -182,8 +182,8 @@ export function OrderComposer({ menu, draft, setDraft, sending, onSend, footExtr
                     <ul className="lc-oc-items">
                         {shown.map((it) => (
                             <li key={it.id}>
-                                <button type="button" className="lc-oc-item" onClick={() => tap(it)}>
-                                    <span className="lc-oc-item-name">{nameIn(it.names, langs)}{it.modifierGroups.length > 0 && <span className="lc-oc-more"> · opciones</span>}</span>
+                                <button type="button" className="lc-oc-item" disabled={it.soldOut} onClick={() => tap(it)}>
+                                    <span className="lc-oc-item-name">{nameIn(it.names, langs)}{it.soldOut ? <span className="lc-oc-soldout"> · agotado</span> : it.modifierGroups.length > 0 && <span className="lc-oc-more"> · opciones</span>}</span>
                                     <span className="lc-oc-item-price">{money(it.priceCents, menu.currency)}</span>
                                 </button>
                             </li>

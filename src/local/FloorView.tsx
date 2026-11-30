@@ -64,11 +64,12 @@ const readFloor = (employeeId: string) => {
 const byLabel = (a: PlanTable, b: PlanTable) => a.label.localeCompare(b.label, "es", { numeric: true });
 
 export interface PickedTable { key: string; label: string; seats: number }
+export interface RecentOrder { id: string; at: string; tableLabel: string; mine: boolean }
 
 export function FloorView({ keys, employeeId, selectedKey, refreshToken, onPick, onError, onData, defaultView = "vertical", pendingKeys }: {
     keys: CryptoKeyPair; employeeId: string; selectedKey: string | null; refreshToken: number;
     onPick: (t: PickedTable) => void; onError: (e: unknown) => void;
-    onData?: (d: { floors: PlanFloor[]; sessions: TableSession[]; currency: string }) => void; // la caja arma su resumen con esto
+    onData?: (d: { floors: PlanFloor[]; sessions: TableSession[]; currency: string; recentOrders?: RecentOrder[] }) => void; // la caja arma su resumen y el aviso de comandas con esto
     defaultView?: PlanView; // si el equipo todavía no eligió una vista (la caja arranca en horizontal)
     pendingKeys?: Set<string>; // mesas con comanda armada y sin enviar en este equipo
 }) {
@@ -80,12 +81,12 @@ export function FloorView({ keys, employeeId, selectedKey, refreshToken, onPick,
 
     const load = useCallback(async (first: boolean) => {
         try {
-            const d = await signedFetch<{ floors: PlanFloor[]; sessions: TableSession[]; currency: string }>(keys, "GET", "/device/tables");
+            const d = await signedFetch<{ floors: PlanFloor[]; sessions: TableSession[]; currency: string; recentOrders?: RecentOrder[] }>(keys, "GET", "/device/tables");
             const list = Array.isArray(d.floors) ? d.floors : [];
             setFloors(list);
             setSessions(Array.isArray(d.sessions) ? d.sessions : []);
             setCurrency(d.currency || "EUR");
-            onData?.({ floors: list, sessions: Array.isArray(d.sessions) ? d.sessions : [], currency: d.currency || "EUR" });
+            onData?.({ floors: list, sessions: Array.isArray(d.sessions) ? d.sessions : [], currency: d.currency || "EUR", recentOrders: Array.isArray(d.recentOrders) ? d.recentOrders : [] });
             if (first) {
                 const saved = readFloor(employeeId);
                 setFloorKey(list.some((f) => f.key === saved) ? saved : list[0]?.key ?? "");

@@ -122,12 +122,13 @@ export function SetPicker({ set, itemsById, langs, currency, onAdd, onCancel, in
                             const mine = chosen.filter((p) => p.itemId === id);
                             return (
                                 <li key={id}>
-                                    <button type="button" className={`lc-sp-item ${mine.length ? "lc-sp-item--on" : ""}`} onClick={() => tap(it)} aria-pressed={mine.length > 0}>
+                                    <button type="button" className={`lc-sp-item ${mine.length ? "lc-sp-item--on" : ""}`} disabled={it.soldOut && !mine.length} onClick={() => tap(it)} aria-pressed={mine.length > 0}>
                                         <span className="lc-sp-check" aria-hidden="true">{mine.length ? (mine.length > 1 ? mine.length : "✓") : ""}</span>
                                         <span className="lc-sp-item-main">
                                             <span className="lc-sp-item-name">{nameIn(it.names, langs)}</span>
                                             {mine.length > 0 && mine.some((p) => optionText(p)) && <span className="lc-sp-item-sub">{mine.map(optionText).filter(Boolean).join(" / ")}</span>}
-                                            {!mine.length && it.modifierGroups.length > 0 && <span className="lc-sp-item-sub">Con opciones</span>}
+                                            {!mine.length && it.soldOut && <span className="lc-sp-item-sub lc-oc-soldout">Agotado</span>}
+                                            {!mine.length && !it.soldOut && it.modifierGroups.length > 0 && <span className="lc-sp-item-sub">Con opciones</span>}
                                         </span>
                                     </button>
                                 </li>

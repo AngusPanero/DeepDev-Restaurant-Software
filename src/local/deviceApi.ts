@@ -151,6 +151,7 @@ export function messageFor(err: unknown): string {
         case "PRICE_BELOW_PAID": return "No se puede: la cuenta quedaría por debajo de lo ya cobrado.";
         case "MOVE_BELOW_PAID": return "No se puede mover: esa parte ya está cobrada (la cuenta quedaría por debajo de lo abonado).";
         case "SAME_TABLE": return "Elegí otra mesa.";
+        case "ITEM_SOLD_OUT": return `${typeof err.data.itemName === "string" ? err.data.itemName : "Un plato"} está agotado. Sacalo de la vista previa.`;
         case "TARGET_HAS_ITEMS": case "TARGET_OPEN_EMPTY": return "La mesa destino cambió mientras tanto. Volvé a elegirla para ver cómo queda.";
         case "BILL_PENDING": return "Esa mesa tiene el recibo impreso y no pagó nada.";
         case "NOTHING_TO_PRINT": return "La mesa todavía no tiene consumo para el recibo.";
@@ -166,6 +167,7 @@ export interface MenuGroup { key: string; names: I18n; min: number; max: number;
 export interface MenuItem {
     id: string; categoryId: string; names: I18n; descriptions: I18n; priceCents: number; course: string;
     allergens: string[]; diet: { vegetarian?: boolean; vegan?: boolean; glutenFree?: boolean }; modifierGroups: MenuGroup[]; imageUrl: string | null;
+    soldOut?: boolean; // lo marcó cocina o barra: no se puede pedir
 }
 // Los 14 alérgenos UE, para que el camarero los vea al pedir (mismas claves que el back)
 export const ALLERGEN_LABELS: Record<string, string> = {
@@ -209,6 +211,7 @@ export interface OrderLine {
     priceChanges?: { fromCents: number; toCents: number; reason: string; at: string; by: string }[];
     moves?: { qty: number; toTableLabel: string; at: string; by: string }[];
     movedFrom?: { tableLabel: string } | null;
+    kitchen?: { status: "nuevo" | "preparando" | "listo"; at: string } | null; // estado en cocina / barra
 }
 // Unidades que siguen en pie (lo que se cobra y se sirve)
 export const activeQty = (l: OrderLine) => (l.voided ? 0 : l.qty - (l.voidedQty || 0));

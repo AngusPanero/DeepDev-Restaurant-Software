@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { FloorView, type PickedTable } from "../local/FloorView";
+import { FloorView, type PickedTable, type RecentOrder } from "../local/FloorView";
 import { TablePanel, type DeskInfo } from "../local/TablePanel";
 import { useDrafts } from "../local/useDrafts";
+import { playChime, useSound } from "../local/chime";
 import {
     PAY_LABELS, TABLE_STATES, isFatal, money, signedFetch, tableState,
     type Current, type DeviceMenu, type DraftLine, type PlanFloor, type Signer, type TableSession, type TableState,
@@ -99,7 +100,26 @@ export function EncargadoDashboard({ keys, current, signers, onError }: {
     const pct = (clientX: number) => { const r = bodyRef.current?.getBoundingClientRect(); return r && r.width ? ((clientX - r.left) / r.width) * 100 : null; };
 
     const fatal = useCallback((e: unknown) => { if (isFatal(e)) onError(e); }, [onError]);
-    const onData = useCallback((d: { floors: PlanFloor[]; sessions: TableSession[]; currency: string }) => setPlan(d), []);
+    // Aviso de comanda nueva: sonido + cartel (solo las que mandan otros equipos)
+    const sound = useSound("caja");
+    const soundOn = useRef(sound.on);
+    soundOn.current = sound.on;
+    const seen = useRef<Set<string> | null>(null);
+    const [arrived, setArrived] = useState<string[]>([]);
+    const arrivedTimer = useRef<number | undefined>(undefined);
+    const onData = useCallback((d: { floors: PlanFloor[]; sessions: TableSession[]; currency: string; recentOrders?: RecentOrder[] }) => {
+        setPlan(d);
+        const list = d.recentOrders ?? [];
+        if (!seen.current) { seen.current = new Set(list.map((o) => o.id)); return; } // primera carga: no suena
+        const fresh = list.filter((o) => !seen.current!.has(o.id));
+        fresh.forEach((o) => seen.current!.add(o.id));
+        const others = fresh.filter((o) => !o.mine);
+        if (!others.length) return;
+        if (soundOn.current) playChime("caja");
+        setArrived([...new Set(others.map((o) => o.tableLabel))]);
+        window.clearTimeout(arrivedTimer.current);
+        arrivedTimer.current = window.setTimeout(() => setArrived([]), 8000);
+    }, []);
 
     useEffect(() => {
         let alive = true;
@@ -203,7 +223,11 @@ export function EncargadoDashboard({ keys, current, signers, onError }: {
                     ))}
                     <div><dt>Por cobrar</dt><dd>{money(owed, currency)}</dd></div>
                 </dl>
-                {table && <button type="button" className="lc-line" onClick={() => setTable(null)}>Ver resumen</button>}
+                <div className="lc-ed-bar-actions">
+                    <p className="lc-ed-arrived" role="status" aria-live="polite">{arrived.length ? `Nueva comanda · Mesa ${arrived.join(", ")}` : ""}</p>
+                    <button type="button" className="lc-tp-act" aria-pressed={sound.on && sound.ready} data-needs-tap={sound.needsTap || undefined} onClick={sound.toggle}>{sound.label}</button>
+                    {table && <button type="button" className="lc-line" onClick={() => setTable(null)}>Ver resumen</button>}
+                </div>
             </header>
 
             {wide3 ? (

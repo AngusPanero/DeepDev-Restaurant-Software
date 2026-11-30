@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FloorView, type PickedTable } from "./FloorView";
 import { TablePanel } from "./TablePanel";
 import { isFatal, signedFetch, type DeviceMenu, type DraftLine } from "./deviceApi";
 import { useDrafts } from "./useDrafts";
+import { playChime, useSound } from "./chime";
 import "./waiterView.css";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -12,6 +13,8 @@ import "./waiterView.css";
 // al salir el empleado (otro no puede enviar lo que armó él).
 // ─────────────────────────────────────────────────────────────────────────────
 const MENU_REFRESH_MS = 5 * 60 * 1000;
+const READY_REFRESH_MS = 6000;
+interface Ready { id: string; orderId: string; tableKey: string; tableLabel: string; name: string; qty: number; at: string }
 
 export function WaiterView({ keys, employeeId, employeeName = "", onError }: { keys: CryptoKeyPair; employeeId: string; employeeName?: string; onError: (e: unknown) => void }) {
     const [table, setTable] = useState<PickedTable | null>(null);
@@ -19,6 +22,16 @@ export function WaiterView({ keys, employeeId, employeeName = "", onError }: { k
     // Vistas previas por mesa (también guardadas en el equipo hasta 5 min)
     const { drafts, setDraft: setDraftFor, saved, keepSaved, discardSaved } = useDrafts(employeeName);
     const [refreshToken, setRefreshToken] = useState(0);
+
+    // Aviso de "listo en cocina": arriba de todo, con sonido cuando llega algo nuevo.
+    // Muestra lo de sus mesas que cocina o barra marcó listo y todavía no se sirvió.
+    const sound = useSound("sala");
+    const soundOn = useRef(sound.on);
+    soundOn.current = sound.on;
+    const [ready, setReady] = useState<Ready[]>([]);
+    const [hidden, setHidden] = useState<Set<string>>(new Set()); // "Entendido": no se vuelve a mostrar
+    const [fresh, setFresh] = useState(false);
+    const seenReady = useRef<Set<string> | null>(null);
 
     // Solo lo que saca al empleado de la pantalla sube a LocalDevice
     const fatal = useCallback((e: unknown) => { if (isFatal(e)) onError(e); }, [onError]);
@@ -31,6 +44,41 @@ export function WaiterView({ keys, employeeId, employeeName = "", onError }: { k
         return () => { alive = false; window.clearInterval(id); };
     }, [keys, fatal]);
 
+    useEffect(() => {
+        let alive = true;
+        const load = async () => {
+            try {
+                const d = await signedFetch<{ ready: Ready[] }>(keys, "GET", "/device/ready");
+                if (!alive) return;
+                const list = Array.isArray(d.ready) ? d.ready : [];
+                const first = !seenReady.current;
+                if (!seenReady.current) seenReady.current = new Set();
+                const added = list.filter((r) => !seenReady.current!.has(r.id));
+                added.forEach((r) => seenReady.current!.add(r.id));
+                // Al entrar se muestra lo pendiente sin sonar; después, suena con lo nuevo
+                if (added.length && !first) {
+                    if (soundOn.current) playChime("listo");
+                    setFresh(true);
+                    window.setTimeout(() => setFresh(false), 2400);
+                }
+                setReady(list);
+            } catch (e) { fatal(e); }
+        };
+        load();
+        const id = window.setInterval(() => { if (document.visibilityState === "visible") load(); }, READY_REFRESH_MS);
+        return () => { alive = false; window.clearInterval(id); };
+    }, [keys, fatal, refreshToken]);
+    const shownReady = ready.filter((r) => !hidden.has(r.id));
+    const readyByTable = useMemo(() => {
+        const m = new Map<string, { tableKey: string; tableLabel: string; items: Ready[] }>();
+        for (const r of shownReady) {
+            const g = m.get(r.tableKey) ?? { tableKey: r.tableKey, tableLabel: r.tableLabel, items: [] };
+            g.items.push(r);
+            m.set(r.tableKey, g);
+        }
+        return [...m.values()];
+    }, [shownReady]);
+
     const draft = table ? drafts[table.key] ?? [] : [];
     const setDraft = (d: DraftLine[]) => { if (table) setDraftFor(table.key, d); };
     // Mesas con comanda armada y sin enviar en ESTE equipo (en memoria o guardada hasta 5 min)
@@ -38,6 +86,24 @@ export function WaiterView({ keys, employeeId, employeeName = "", onError }: { k
 
     return (
         <div className={`lc-wv ${table ? "lc-wv--table" : ""}`}>
+            {readyByTable.length > 0 && (
+                <div className={`lc-ready ${fresh ? "lc-ready--fresh" : ""}`} role="status" aria-live="polite">
+                    <p className="lc-ready-title"><span className="lc-ready-mark" aria-hidden="true">✓</span>Listo para servir</p>
+                    <ul className="lc-ready-list">
+                        {readyByTable.map((g) => (
+                            <li key={g.tableKey}>
+                                <button type="button" className="lc-ready-table" onClick={() => setTable({ key: g.tableKey, label: g.tableLabel, seats: 4 })}>Mesa {g.tableLabel}</button>
+                                <span className="lc-ready-items">{g.items.map((r) => `${r.qty > 1 ? `${r.qty}× ` : ""}${r.name}`).join(", ")}</span>
+                                <button type="button" className="lc-tp-act" onClick={() => setHidden((h) => new Set([...h, ...g.items.map((r) => r.id)]))}>Entendido</button>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+            {/* Sonido de "listo en cocina": siempre a mano (en el celular hay que tocarlo para habilitarlo) */}
+            <div className={`lc-wv-sound ${sound.needsTap || !sound.on ? "lc-wv-sound--ask" : ""}`}>
+                <button type="button" className="lc-tp-act" aria-pressed={sound.on && sound.ready} onClick={sound.toggle}>{sound.label}</button>
+            </div>
             <div className="lc-wv-floor">
                 <FloorView keys={keys} employeeId={employeeId} selectedKey={table?.key ?? null} refreshToken={refreshToken}
                     onPick={setTable} onError={fatal} pendingKeys={pendingKeys} />

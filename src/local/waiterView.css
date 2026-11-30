@@ -20,3 +20,29 @@
     .lc-wv-panel { position: sticky; top: 16px; max-height: calc(100svh - 120px); overflow-y: auto; padding-left: clamp(20px, 2.4vw, 36px); border-left: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
     .lc-tp-back { display: none; }
 }
+
+/* ── Aviso "Listo para servir" (cocina o barra marcó algo listo) ──────────────
+   Arriba de todo, ocupa el ancho; en el celular queda pegado al borde de arriba. */
+.lc-ready {
+    grid-column: 1 / -1; position: sticky; top: 0; z-index: 30;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 18px; align-items: start;
+    padding: 10px 0 10px 14px; background: var(--lc-bg);
+    border-left: 3px solid var(--st-pagada, #3FC28F); border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14);
+}
+.lc-ready--fresh { animation: lc-ready-in 0.8s ease-out 3; }
+@keyframes lc-ready-in { 50% { background: color-mix(in srgb, var(--st-pagada, #3FC28F) 18%, var(--lc-bg)); } }
+.lc-ready-title { margin: 0; grid-column: 1; display: inline-flex; align-items: center; gap: 8px; font: 600 15px/1.2 var(--lc-font); color: var(--st-pagada, #3FC28F); }
+.lc-ready-mark { font-size: 16px; }
+.lc-ready-sound { grid-column: 2; grid-row: 1; justify-self: end; }
+.lc-ready-list { grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.lc-ready-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 14px; }
+.lc-ready-table {
+    min-height: 40px; padding: 0; background: none; border: 0; cursor: pointer; color: var(--lc-fg);
+    font: 600 18px/1 var(--lc-display); letter-spacing: -0.02em; text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px;
+}
+.lc-ready-items { font: 500 14px/1.35 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.8); }
+@media (prefers-reduced-motion: reduce) { .lc-ready--fresh { animation: none; } }
+/* Control de sonido: discreto; si falta habilitarlo, se destaca */
+.lc-wv-sound { grid-column: 1 / -1; display: flex; justify-content: flex-end; margin-bottom: -8px; }
+.lc-wv-sound--ask .lc-tp-act { color: var(--lc-accent); text-decoration-color: var(--lc-accent); font-weight: 600; font-size: 14px; }
+.lc-root [data-needs-tap] { color: var(--lc-accent); text-decoration-color: var(--lc-accent); font-weight: 600; }

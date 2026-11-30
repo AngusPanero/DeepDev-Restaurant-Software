@@ -3,6 +3,7 @@ import "./localDevice.css";
 import { UseTheme } from "../contexts/ThemeContext";
 import { WaiterView } from "./WaiterView";
 import { EncargadoDashboard } from "../encargado/EncargadoDashboard";
+import { DashboardCocina } from "../cocina/DashboardCocina";
 import { Keypad } from "./PinModal";
 // Densidad compacta: va al final para pisar solo los tamaños
 import "./density.css";
@@ -147,7 +148,9 @@ export default function LocalDevice() {
     }, [keys, refresh]);
 
     useEffect(() => {
-        if (!me?.current) return;
+        // La pantalla de cocina / barra no se toca seguido: no se cierra por inactividad acá
+        // (igual vence a las 12 h y el servidor la corta si el equipo deja de consultar)
+        if (!me?.current || me.current.role === "cocina" || me.current.role === "barra") return;
         const touch = () => { lastTouch.current = Date.now(); };
         touch();
         window.addEventListener("pointerdown", touch);
@@ -283,7 +286,7 @@ export default function LocalDevice() {
                 {isCaja
                     ? <EncargadoDashboard keys={keys!} current={c} signers={me.signers ?? []} onError={handleError} />
                     : c.role === "cocina" || c.role === "barra"
-                        ? <><h1 className="lc-title">{ROLE_LABELS[c.role]}</h1><p className="lc-text">La pantalla de comandas llega en la próxima etapa. Por ahora las comandas salen por la impresora de tu estación.</p></>
+                        ? <DashboardCocina keys={keys!} onError={handleError} />
                         : <WaiterView keys={keys!} employeeId={c.id} employeeName={c.name} onError={handleError} />}
                 {canManage && (
                     <div className="lc-foot">

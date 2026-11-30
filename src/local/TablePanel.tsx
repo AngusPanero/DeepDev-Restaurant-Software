@@ -500,6 +500,8 @@ function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone,
                         {line.set?.stepName && !isSet && <span className="lc-tp-step">{line.set.stepName} · </span>}
                         {line.name}
                         {service && line.held && !line.voided && <span className="lc-tp-held"> · en espera</span>}
+                        {service && !line.held && !line.voided && !line.served && line.kitchen?.status === "listo" && <span className="lc-tp-ready"> · listo en cocina</span>}
+                        {service && !line.held && !line.voided && !line.served && line.kitchen?.status === "preparando" && <span className="lc-tp-held"> · preparando</span>}
                     </p>
                     {(line.options.length > 0 || line.note) && <p className="lc-tp-line-sub">{[...line.options.map((o) => o.name), line.note && `“${line.note}”`].filter(Boolean).join(" · ")}</p>}
                     {service && line.served && !line.voided && <p className="lc-tp-line-sub">Salió a las {hhmm(line.served.at)}{line.served.by ? ` · ${line.served.by}` : ""}</p>}

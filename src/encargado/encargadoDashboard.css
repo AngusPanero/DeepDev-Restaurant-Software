@@ -95,3 +95,10 @@
 .lc-ed-hint { padding: 24px 0; }
 /* En el panel "agregar" la carta usa todo el alto disponible (sin scroll interno) */
 .lc-ed-body--3 .lc-tp--add .lc-oc-grid, .lc-ed-body--3 .lc-tp--add .lc-oc-items { max-height: none; overflow: visible; }
+
+/* Aviso de comanda nueva y sonido */
+.lc-ed-bar-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 20px; }
+.lc-ed-arrived { margin: 0; min-height: 1.3em; font: 600 15px/1.3 var(--lc-font); color: var(--lc-accent); }
+.lc-ed-arrived:not(:empty) { animation: lc-ed-arrive 0.9s cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes lc-ed-arrive { 0% { opacity: 0; transform: translateY(6px); } 100% { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .lc-ed-arrived:not(:empty) { animation: none; } }
