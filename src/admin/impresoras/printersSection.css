@@ -1,0 +1,14 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Impresoras
+   Solo lo propio de esta sección (prefijo ad-). Lo común del panel (botones
+   tipo línea, campos, listas, colores por tema) vive en adminDashboard.css.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.ad-url {
+    margin: 0;
+    font: 500 clamp(15px, 1.15vw, 18px)/1.5 var(--ad-font);
+    font-variant-numeric: tabular-nums;
+    color: var(--ad-accent);
+    word-break: break-all;
+    user-select: all;
+}

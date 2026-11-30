@@ -1,0 +1,33 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Recibo en pantalla (precuenta). Prefijo lc-rc-. Simula el ticket de 80 mm:
+   papel claro, texto oscuro, ancho de comandera. Sin monoespaciadas: Geist con
+   cifras tabulares.
+   ───────────────────────────────────────────────────────────────────────────── */
+.lc-rc { display: grid; gap: 16px; justify-items: center; }
+.lc-rc-notice { margin: 0; justify-self: stretch; font: 500 14px/1.45 var(--lc-font); color: var(--st-cuenta, var(--lc-accent)); }
+.lc-rc-paper {
+    width: min(100%, 380px); padding: 22px 20px 18px; display: grid; gap: 14px;
+    background: #F7F5F0; color: #121418; border-radius: 2px;
+    font: 400 14px/1.4 var(--lc-font); font-variant-numeric: tabular-nums;
+}
+.lc-rc-head { display: grid; gap: 3px; text-align: center; padding-bottom: 12px; border-bottom: 1px dashed rgba(18, 20, 24, 0.35); }
+.lc-rc-brand { margin: 0; font: 600 20px/1.15 var(--lc-display); letter-spacing: -0.02em; }
+.lc-rc-small { margin: 0; font-size: 12px; color: rgba(18, 20, 24, 0.65); }
+.lc-rc-meta { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+.lc-rc-meta div { display: flex; justify-content: space-between; gap: 8px; }
+.lc-rc-meta dt { color: rgba(18, 20, 24, 0.6); font-size: 12px; }
+.lc-rc-meta dd { margin: 0; font-size: 12px; font-weight: 500; text-align: right; }
+.lc-rc-copy { margin: 0; text-align: center; font: 600 12px/1 var(--lc-font); letter-spacing: 0.02em; }
+.lc-rc-lines { list-style: none; margin: 0; padding: 12px 0; display: grid; gap: 9px; border-top: 1px dashed rgba(18, 20, 24, 0.35); border-bottom: 1px dashed rgba(18, 20, 24, 0.35); }
+.lc-rc-row { display: grid; grid-template-columns: 2.4ch minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
+.lc-rc-row--sub { font-size: 12px; color: rgba(18, 20, 24, 0.7); margin-top: 2px; }
+.lc-rc-qty { font-weight: 600; }
+.lc-rc-name { overflow-wrap: anywhere; }
+.lc-rc-amount { text-align: right; white-space: nowrap; }
+.lc-rc-sub { margin: 2px 0 0 calc(2.4ch + 8px); font-size: 12px; color: rgba(18, 20, 24, 0.65); }
+.lc-rc-totals { margin: 0; display: grid; gap: 5px; }
+.lc-rc-totals div { display: flex; justify-content: space-between; gap: 12px; }
+.lc-rc-totals dd { margin: 0; }
+.lc-rc-total { font: 600 18px/1.2 var(--lc-display); letter-spacing: -0.015em; }
+.lc-rc-foot { margin: 4px 0 0; text-align: center; font-size: 11px; color: rgba(18, 20, 24, 0.55); }
+.lc-rc-meta .lc-rc-wide { grid-column: 1 / -1; }

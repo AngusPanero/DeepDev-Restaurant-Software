@@ -1,0 +1,104 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Carta (categorías, platos, editor del plato y foto).
+   Solo lo propio de esta sección (prefijo ad-menu-). Lo común del panel
+   (botones tipo línea, campos, listas, colores por tema) vive en adminDashboard.css.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* ── Categoría ──────────────────────────────────────────────────────────── */
+.ad-menu-cat { padding-top: 8px; }
+.ad-menu-cat--off .ad-menu-cat-name { color: rgba(var(--ad-fg-rgb), 0.45); }
+.ad-menu-cat-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 24px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid rgba(var(--ad-fg-rgb), 0.14);
+}
+.ad-menu-cat-name {
+    margin: 0;
+    font: 500 clamp(24px, 2.4vw, 36px)/1 var(--ad-display);
+    letter-spacing: -0.035em;
+}
+.ad-menu-count {
+    margin-left: 12px;
+    font: 500 14px/1 var(--ad-font);
+    color: var(--ad-accent);
+    font-variant-numeric: tabular-nums;
+    vertical-align: super;
+}
+.ad-actions--start { justify-content: flex-start; gap: 4px 20px; }
+.ad-preset:disabled { opacity: 0.35; cursor: default; text-decoration: none; }
+
+/* ── Fila de plato ──────────────────────────────────────────────────────── */
+.ad-menu-row {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 12px 22px;
+    padding: 14px 0;
+}
+.ad-menu-row .ad-row-name { margin: 0; }
+.ad-menu-row .ad-row-sub { margin: 6px 0 0; max-width: 70ch; }
+.ad-menu-thumb { width: 64px; height: 48px; object-fit: cover; border-radius: 2px; display: block; }
+.ad-menu-thumb--empty { background: rgba(var(--ad-fg-rgb), 0.05); }
+.ad-menu-tag { font: 500 14px/1 var(--ad-font); }
+.ad-menu-allergens { color: rgba(var(--ad-fg-rgb), 0.58); }
+.ad-menu-price {
+    font: 500 clamp(17px, 1.3vw, 20px)/1 var(--ad-display);
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* ── Editor del plato ───────────────────────────────────────────────────── */
+.ad-menu-editor { padding-left: 20px; border-left: 2px solid var(--ad-accent); margin-bottom: 18px; }
+.ad-menu-textarea { resize: vertical; min-height: 64px; font: inherit; line-height: 1.5; }
+.ad-menu-fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 8px; }
+.ad-menu-fieldset legend { padding: 0; margin-bottom: 6px; }
+.ad-menu-allergen-grid { gap: 2px 22px; }
+
+.ad-menu-groups { display: grid; gap: 18px; }
+.ad-menu-groups > .ad-preset { justify-self: start; }
+.ad-menu-group {
+    display: grid;
+    gap: 14px;
+    padding: 16px 0 16px 18px;
+    border-left: 1px solid rgba(var(--ad-fg-rgb), 0.18);
+}
+.ad-menu-options { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ad-menu-option {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px 20px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(var(--ad-fg-rgb), 0.08);
+}
+.ad-menu-option .ad-field { flex: 1 1 180px; }
+.ad-menu-option .ad-menu-delta { flex: 0 1 130px; }
+
+/* ── Foto ───────────────────────────────────────────────────────────────── */
+.ad-menu-image { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px 28px; }
+.ad-menu-photo { width: min(320px, 100%); aspect-ratio: 4 / 3; height: auto; object-fit: cover; border-radius: 2px; display: block; }
+.ad-menu-photo--empty {
+    display: grid;
+    place-items: center;
+    background: rgba(var(--ad-fg-rgb), 0.04);
+    color: rgba(var(--ad-fg-rgb), 0.45);
+    font: 500 14px/1 var(--ad-font);
+}
+.ad-menu-image-actions { display: grid; gap: 10px; align-content: start; }
+.ad-menu-image-actions > .ad-line { justify-self: start; }
+/* El input real queda invisible pero accesible dentro del label */
+.ad-menu-file { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.ad-menu-file:disabled { cursor: default; }
+.ad-menu-image-actions label.ad-line:focus-within { outline: 2px solid var(--ad-accent); outline-offset: 4px; }
+
+@media (max-width: 860px) {
+    .ad-menu-row { grid-template-columns: 48px minmax(0, 1fr) auto; }
+    .ad-menu-row > .ad-actions { grid-column: 1 / -1; justify-content: flex-start; }
+    .ad-menu-thumb { width: 48px; height: 36px; }
+    .ad-menu-editor { padding-left: 14px; }
+}

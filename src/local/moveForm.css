@@ -1,0 +1,47 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Mover a otra mesa (hoja en sala, dentro del panel en caja). Prefijo lc-mv-.
+   Colores de estado en floorView.css.
+   ───────────────────────────────────────────────────────────────────────────── */
+.lc-mv { display: grid; gap: 14px; }
+.lc-mv-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.lc-mv-step { font: 500 13px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.45); }
+.lc-mv-step--now { color: var(--lc-accent); }
+.lc-mv-what { margin: 0; font: 500 clamp(19px, 2vw, 23px)/1.2 var(--lc-display); letter-spacing: -0.02em; }
+.lc-mv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+
+/* Paso 1: qué se mueve */
+.lc-mv-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.12); }
+.lc-mv-order { margin: 10px 0 2px; font: 500 12px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.5); }
+.lc-mv-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 16px; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.1); }
+.lc-mv-check { display: flex; align-items: center; gap: 14px; min-height: 58px; padding: 6px 0; background: none; border: 0; color: var(--lc-fg); text-align: left; cursor: pointer; touch-action: manipulation; }
+.lc-mv-item--on .lc-sp-check { background: var(--lc-accent); border-color: var(--lc-accent); }
+.lc-mv-item-main { display: grid; gap: 2px; min-width: 0; }
+.lc-mv-item-name { font: 500 17px/1.2 var(--lc-display); letter-spacing: -0.015em; }
+.lc-mv-item--on .lc-mv-item-name { color: var(--lc-accent); }
+.lc-mv-item-sub { font: 400 13px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.55); }
+.lc-mv-item-price { font: 500 15px/1 var(--lc-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Paso 2: a qué mesa */
+.lc-mv-floor { display: grid; gap: 4px; }
+.lc-mv-floor-name { margin: 6px 0 0; font: 500 13px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.55); }
+.lc-mv-tables { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); column-gap: 24px; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.12); }
+.lc-mv-tables li { border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.1); }
+.lc-mv-table { width: 100%; min-height: 58px; display: grid; gap: 3px; align-content: center; padding: 6px 0; background: none; border: 0; text-align: left; cursor: pointer; color: var(--lc-fg); position: relative; }
+.lc-mv-table::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--lc-accent); transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.45s var(--lc-ease); }
+.lc-mv-table--on::after { transform: scaleX(1); }
+.lc-mv-table--on .lc-mv-table-name { color: var(--lc-accent); }
+.lc-mv-table-name { font: 500 18px/1.1 var(--lc-display); letter-spacing: -0.02em; display: inline-flex; align-items: center; }
+.lc-mv-table-st { font: 400 13px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.58); }
+.lc-mv-table:not(.lc-st--libre) .lc-mv-table-st { color: var(--st); }
+
+/* Paso 3: cómo queda */
+.lc-mv-alert { margin: 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--st-cuenta, var(--lc-accent)); font: 500 15px/1.45 var(--lc-font); color: var(--st-cuenta, var(--lc-fg)); text-wrap: pretty; }
+.lc-mv-preview { display: grid; gap: 14px; padding: 14px 0; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.12); border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.12); }
+.lc-mv-preview section { display: grid; gap: 6px; }
+.lc-mv-plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font: 400 15px/1.35 var(--lc-font); font-variant-numeric: tabular-nums; }
+.lc-mv-plist li { display: flex; justify-content: space-between; gap: 12px; }
+.lc-mv-preview-add .lc-mv-plist { color: var(--lc-accent); }
+.lc-mv-total { margin: 0; display: flex; justify-content: space-between; gap: 12px; font: 500 18px/1.2 var(--lc-display); letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
+.lc-mv-who select { min-width: 14ch; }
+.lc-mv .lc-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; }
+@media (prefers-reduced-motion: reduce) { .lc-mv-table::after { transition: none; } }

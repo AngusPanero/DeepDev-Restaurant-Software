@@ -1,0 +1,4 @@
+/* Quién hace la acción en la caja (nombre + su clave). Prefijo lc-ed-. */
+.lc-ed-signer { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 22px; }
+.lc-ed-signer select { min-width: 14ch; }
+.lc-ed-signer input { max-width: 9ch; }

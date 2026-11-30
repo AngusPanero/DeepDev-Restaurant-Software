@@ -1,0 +1,22 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Pantalla de sala: plano + mesa elegida (lado a lado en tablet apaisada).
+   Prefijo lc-. La base (colores por tema, botones tipo línea) vive en localDevice.css.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.lc-wv { display: grid; gap: clamp(20px, 3vh, 32px); align-items: start; }
+.lc-wv-floor { display: grid; gap: 12px; min-width: 0; }
+.lc-wv-panel { min-width: 0; }
+.lc-wv-hint { padding: 24px 0; }
+.lc-wv-pending { margin: 0; font: 500 14px/1.4 var(--lc-font); color: var(--lc-accent); }
+
+/* Celular / tablet vertical: la mesa ocupa la pantalla y el plano se esconde */
+@media (max-width: 1023px) {
+    .lc-wv--table .lc-wv-floor { display: none; }
+    .lc-wv:not(.lc-wv--table) .lc-wv-panel { display: none; }
+}
+/* Tablet apaisada o compu: plano a la izquierda, mesa a la derecha */
+@media (min-width: 1024px) {
+    .lc-wv { grid-template-columns: minmax(0, 1fr) minmax(400px, 0.9fr); }
+    .lc-wv-panel { position: sticky; top: 16px; max-height: calc(100svh - 120px); overflow-y: auto; padding-left: clamp(20px, 2.4vw, 36px); border-left: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+    .lc-tp-back { display: none; }
+}

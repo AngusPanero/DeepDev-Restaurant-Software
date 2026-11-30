@@ -64,7 +64,7 @@ const COUNTRY_DEFAULTS: Record<Country, { label: string; currency: string; timez
     CH: { label: "Suiza", currency: "CHF", timezones: ["Europe/Zurich"], languages: ["de", "en", "fr", "it"] },
     AR: { label: "Argentina", currency: "ARS", timezones: ["America/Argentina/Buenos_Aires", "America/Argentina/Cordoba", "America/Argentina/Mendoza"], languages: ["es"] },
 };
-const ROLE_LABELS: Record<string, string> = { admin: "Dueño", encargado: "Encargado", camarero: "Camarero", cocina: "Cocina", barra: "Barra", repartidor: "Repartidor" };
+const ROLE_LABELS: Record<string, string> = { admin: "Dueño", encargado: "Encargado", caja: "Caja", camarero: "Camarero", cocina: "Cocina", barra: "Barra", repartidor: "Repartidor" };
 
 const FIELD_LABELS: Record<string, string> = {
     "restaurant.name": "nombre del restaurante", "restaurant.legalName": "razón social", "restaurant.contactEmail": "mail de contacto",

@@ -1,0 +1,60 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Elegir un menú por pasos: un paso por pantalla, progreso arriba y resumen.
+   Prefijo lc-sp-. Reusa piezas de la comanda (orderComposer.css) y la base.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.lc-sp { display: grid; gap: 18px; padding: 4px 0 4px 18px; border-left: 2px solid var(--lc-accent); }
+.lc-sp-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+
+/* Progreso: un tramo por paso */
+.lc-sp-progress { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.lc-sp-tick {
+    width: 100%; display: grid; gap: 8px; padding: 0; background: none; border: 0; cursor: pointer; text-align: left;
+    color: rgba(var(--lc-fg-rgb), 0.45); min-height: 44px; align-content: start;
+}
+.lc-sp-tick:disabled { cursor: default; }
+.lc-sp-bar { display: block; height: 3px; background: rgba(var(--lc-fg-rgb), 0.16); transition: background 0.3s; }
+.lc-sp-tick--done .lc-sp-bar { background: color-mix(in srgb, var(--lc-accent) 55%, transparent); }
+.lc-sp-tick--now .lc-sp-bar { background: var(--lc-accent); }
+.lc-sp-tick--now, .lc-sp-tick--done { color: var(--lc-fg); }
+.lc-sp-tick-name { font: 500 13px/1.2 var(--lc-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Paso actual */
+.lc-sp-step { display: grid; gap: 10px; }
+.lc-sp-title { margin: 0; display: grid; gap: 4px; font: 500 clamp(24px, 2.6vw, 32px)/1.05 var(--lc-display); letter-spacing: -0.035em; }
+.lc-sp-num { font: 500 13px/1 var(--lc-font); letter-spacing: 0; color: var(--lc-accent); }
+.lc-sp-items { list-style: none; margin: 4px 0 0; padding: 0; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-sp-items li { border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.1); }
+.lc-sp-item {
+    width: 100%; display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 6px 0;
+    background: none; border: 0; color: var(--lc-fg); text-align: left; cursor: pointer; touch-action: manipulation;
+}
+.lc-sp-check {
+    flex: 0 0 26px; height: 26px; display: grid; place-items: center; border-radius: 50%;
+    border: 1.5px solid rgba(var(--lc-fg-rgb), 0.35); font: 600 13px/1 var(--lc-font); color: var(--lc-bg);
+    transition: background 0.2s, border-color 0.2s;
+}
+.lc-sp-item--on .lc-sp-check { background: var(--lc-accent); border-color: var(--lc-accent); }
+.lc-sp-item-main { display: grid; gap: 3px; min-width: 0; }
+.lc-sp-item-name { font: 500 19px/1.2 var(--lc-display); letter-spacing: -0.02em; }
+.lc-sp-item--on .lc-sp-item-name { color: var(--lc-accent); }
+.lc-sp-item-sub { font: 400 13px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.55); }
+
+/* Resumen */
+.lc-sp-summary { display: grid; gap: 18px; }
+.lc-sp-recap { list-style: none; margin: 0; padding: 0; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-sp-recap li {
+    display: grid; grid-template-columns: 9ch minmax(0, 1fr) auto; align-items: baseline; gap: 12px;
+    padding: 12px 0; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.1);
+}
+.lc-sp-recap-step { font: 500 13px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.55); }
+.lc-sp-recap-items { display: grid; gap: 2px; font: 500 17px/1.3 var(--lc-display); }
+.lc-sp-recap-opt { font: 400 13px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.55); }
+.lc-sp-timing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; }
+.lc-sp-timing .lc-meta { flex-basis: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+    .lc-sp-bar, .lc-sp-check { transition: none; }
+}
+.lc-sp-item-price { margin-left: auto; font: 500 15px/1 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.64); font-variant-numeric: tabular-nums; }
+.lc-sp-first { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; }

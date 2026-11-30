@@ -1,0 +1,315 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Equipos del local: llave del equipo (IndexedDB), pedidos firmados, tipos de
+// lo que devuelve el back y textos de error. Lo usan todas las piezas de /local.
+// Nada de esto decide permisos: el back valida cada pedido.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const API = String(import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+
+// ── Tipos de lo que devuelve el back ──────────────────────────────────────────
+export type Role = "camarero" | "caja" | "cocina" | "barra" | "encargado" | "admin";
+export type DeviceKind = "sala" | "caja";
+export interface Signer { id: string; name: string; role: Role }
+export interface StaffItem { id: string; name: string; role: Role; locked: boolean }
+export interface Current { id: string; name: string; role: Role; idleMinutes: number }
+export interface Me {
+    device: { name: string; kind?: DeviceKind };
+    restaurant: { name: string };
+    branch: { name: string; timezone: string; physicallyClosed: boolean };
+    staff: StaffItem[];
+    signers?: Signer[]; // en caja: quiénes pueden firmar lo que cargan o mueven
+    current: Current | null;
+}
+export type Shape = "square" | "rect2" | "rect3" | "round" | "single" | "bar";
+export interface PlanTable { key: string; label: string; shape: Shape; x: number; y: number; rot: 0 | 90; seats: number }
+export interface PlanFloor {
+    key: string; name: string; width: number; height: number; tables: PlanTable[];
+    walls: { x1: number; y1: number; x2: number; y2: number }[]; labels: { x: number; y: number; text: string }[];
+}
+
+export const ROLE_LABELS: Record<Role, string> = { camarero: "Sala", caja: "Caja", cocina: "Cocina", barra: "Barra", encargado: "Encargado", admin: "Dueño" };
+
+// ── Llave del equipo en IndexedDB ─────────────────────────────────────────────
+export const DB_NAME = "dd-local";
+export const STORE = "keys";
+export const KEY_ID = "device";
+
+export function openDb(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+export async function idb<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T> {
+    const db = await openDb();
+    try {
+        return await new Promise<T>((resolve, reject) => {
+            const req = fn(db.transaction(STORE, mode).objectStore(STORE));
+            req.onsuccess = () => resolve(req.result as T);
+            req.onerror = () => reject(req.error);
+        });
+    } finally {
+        db.close();
+    }
+}
+export const loadKeys = () => idb<CryptoKeyPair | undefined>("readonly", (s) => s.get(KEY_ID));
+export const saveKeys = (pair: CryptoKeyPair) => idb<IDBValidKey>("readwrite", (s) => s.put(pair, KEY_ID));
+export const clearKeys = () => idb<undefined>("readwrite", (s) => s.delete(KEY_ID)).catch(() => undefined);
+
+// ── Pedidos firmados ──────────────────────────────────────────────────────────
+export const enc = new TextEncoder();
+export const b64url = (buf: ArrayBuffer) => {
+    let s = "";
+    new Uint8Array(buf).forEach((b) => { s += String.fromCharCode(b); });
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+export const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+export class DeviceError extends Error {
+    status: number;
+    code: string;
+    data: Record<string, unknown>;
+    constructor(status: number, code: string, data: Record<string, unknown>) {
+        super(code);
+        this.status = status;
+        this.code = code;
+        this.data = data;
+    }
+}
+
+export async function parse(res: Response) {
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new DeviceError(res.status, typeof data?.code === "string" ? data.code : "ERROR", data);
+    return data;
+}
+
+// Firma  MÉTODO \n RUTA \n HORA \n NONCE \n SHA256(body)  con la llave privada
+// La ruta firmada es la que ve el back: sin el prefijo de la API. Así funciona
+// igual con la API en su dominio (producción) o detrás del proxy de Vite (/_api).
+export const API_PREFIX = new URL(API || "/", window.location.origin).pathname.replace(/\/+$/, "");
+
+export async function signedFetch<T>(keys: CryptoKeyPair, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+    const url = new URL(API + path, window.location.origin);
+    const bodyStr = body === undefined ? "" : JSON.stringify(body);
+    const ts = String(Date.now());
+    const nonce = b64url(crypto.getRandomValues(new Uint8Array(18)).buffer as ArrayBuffer);
+    const bodyHash = hex(await crypto.subtle.digest("SHA-256", enc.encode(bodyStr)));
+    const signedPath = url.pathname.slice(API_PREFIX.length) + url.search;
+    const message = [method, signedPath, ts, nonce, bodyHash].join("\n");
+    const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, keys.privateKey, enc.encode(message));
+    const headers: Record<string, string> = { "X-Device-Ts": ts, "X-Device-Nonce": nonce, "X-Device-Sig": b64url(sig) };
+    if (bodyStr) headers["Content-Type"] = "application/json";
+    const res = await fetch(url, { method, credentials: "include", cache: "no-store", headers, body: bodyStr || undefined, signal: AbortSignal.timeout(15000) });
+    return parse(res) as Promise<T>;
+}
+
+// Errores → texto (nunca se loguea el body: puede llevar la clave)
+export function messageFor(err: unknown): string {
+    if (!(err instanceof DeviceError)) {
+        // Sin datos sensibles: solo el tipo de error, para diagnosticar desde la consola
+        const name = err instanceof Error ? err.name : typeof err;
+        console.error("Local sin respuesta:", name, err instanceof Error ? err.message : "");
+        if (name === "TimeoutError" || name === "AbortError") return "El servidor tardó demasiado en responder. Probá de nuevo.";
+        if (name === "OperationError" || name === "InvalidAccessError" || name === "NotSupportedError") return "Este navegador no pudo firmar con la llave del equipo. Probá con Safari o Chrome actualizados.";
+        return "Sin conexión con el servidor. Revisá la wifi y probá de nuevo.";
+    }
+    console.error("Local API:", err.status, err.code);
+    switch (err.code) {
+        case "PIN_INVALID": {
+            const left = Number(err.data.remaining);
+            return Number.isFinite(left) ? `Clave incorrecta. ${left === 1 ? "Queda 1 intento" : `Quedan ${left} intentos`}.` : "Clave incorrecta.";
+        }
+        case "PIN_LOCKED": return `Demasiados intentos: esta persona queda bloqueada ${err.data.retryAfterMinutes ?? 15} min. El dueño puede darle una clave nueva.`;
+        case "PAIRING_INVALID": return "Código incorrecto o vencido. Pedile al dueño uno nuevo.";
+        case "PAIRING_LOCKED": return "Se pausó la vinculación por muchos intentos fallidos. Probá en 15 minutos.";
+        case "DEVICE_SIGNATURE": return "El servidor no reconoce la firma de este equipo. Si se repite, pedile al dueño que lo revoque y vinculalo de nuevo.";
+        case "DEVICE_REPLAY": return "Se repitió un pedido. Tocá Reintentar.";
+        case "DEVICE_CLOCK": return "La hora de este equipo está mal. Activá “Fecha y hora automáticas” en los ajustes.";
+        case "BRANCH_CLOSED": return "El local está cerrado al público: solo pueden entrar el encargado y el dueño.";
+        case "RESTAURANT_DISABLED": return "El restaurante está desactivado temporalmente. Contactá a DeepDev.";
+        case "BRANCH_INACTIVE": return "Este local está dado de baja.";
+        case "TOO_MANY_REQUESTS": return "Demasiados intentos desde esta conexión. Esperá unos minutos.";
+        case "STAFF_SESSION_EXPIRED": return "Tu sesión se cerró por inactividad.";
+        case "TABLE_BUSY": return "Otro camarero acaba de abrir esa mesa. Ya la ves abierta.";
+        case "TABLE_NOT_OPEN": return "La mesa ya no está abierta (la cerraron o la liberaron).";
+        case "TABLE_CHANGED": return "La mesa cambió mientras tanto (alguien cobró o agregó). Revisá y probá de nuevo.";
+        case "ITEM_UNAVAILABLE": return "Un plato ya no está disponible en la carta. Quitalo de la vista previa.";
+        case "INVALID_OPTIONS": return "Hay opciones que no cuadran con la carta (por ejemplo, falta el punto). Revisá la vista previa.";
+        case "AMOUNT_EXCEEDS_DUE": return "El importe es mayor a lo que resta pagar.";
+        case "NOT_FULLY_PAID": return "Todavía falta cobrar parte de la cuenta.";
+        case "NOTHING_TO_CLOSE": return "La mesa no tiene consumo: usá Liberar mesa.";
+        case "TABLE_HAS_CONSUMPTION": return "La mesa tiene consumo o cobros: no se puede liberar.";
+        case "VOID_BELOW_PAID": return "No se puede anular: el total quedaría por debajo de lo ya cobrado.";
+        case "ALREADY_VOIDED": return "Esa línea ya estaba anulada.";
+        case "INVALID_QTY": return `Solo quedan ${err.data.remaining} sin anular.`;
+        case "DUPLICATE_OPERATION": return "Esa operación ya se registró.";
+        case "NOTHING_CHANGED": return "No se pudo marcar: esa línea está en espera, anulada o ya cambió. Recargá la mesa.";
+        case "MODULE_REQUIRED": return "Este restaurante no tiene el módulo de sala.";
+        case "FORBIDDEN": return "Tu rol no puede hacer esto.";
+        case "PRICE_BELOW_PAID": return "No se puede: la cuenta quedaría por debajo de lo ya cobrado.";
+        case "MOVE_BELOW_PAID": return "No se puede mover: esa parte ya está cobrada (la cuenta quedaría por debajo de lo abonado).";
+        case "SAME_TABLE": return "Elegí otra mesa.";
+        case "TARGET_HAS_ITEMS": case "TARGET_OPEN_EMPTY": return "La mesa destino cambió mientras tanto. Volvé a elegirla para ver cómo queda.";
+        case "BILL_PENDING": return "Esa mesa tiene el recibo impreso y no pagó nada.";
+        case "NOTHING_TO_PRINT": return "La mesa todavía no tiene consumo para el recibo.";
+    }
+    return "No se pudo completar. Probá de nuevo.";
+}
+
+
+// ── Mesas, carta y comandas (tipos de /device/tables y /device/menu) ─────────
+export type I18n = Partial<Record<"es" | "en" | "de" | "it" | "fr", string>>;
+export interface MenuOption { key: string; names: I18n; priceDeltaCents: number }
+export interface MenuGroup { key: string; names: I18n; min: number; max: number; options: MenuOption[] }
+export interface MenuItem {
+    id: string; categoryId: string; names: I18n; descriptions: I18n; priceCents: number; course: string;
+    allergens: string[]; diet: { vegetarian?: boolean; vegan?: boolean; glutenFree?: boolean }; modifierGroups: MenuGroup[]; imageUrl: string | null;
+}
+// Los 14 alérgenos UE, para que el camarero los vea al pedir (mismas claves que el back)
+export const ALLERGEN_LABELS: Record<string, string> = {
+    gluten: "Gluten", crustaceos: "Crustáceos", huevo: "Huevo", pescado: "Pescado", cacahuetes: "Cacahuetes",
+    soja: "Soja", lacteos: "Lácteos", frutos_cascara: "Frutos de cáscara", apio: "Apio", mostaza: "Mostaza",
+    sesamo: "Sésamo", sulfitos: "Sulfitos", altramuces: "Altramuces", moluscos: "Moluscos",
+};
+export interface MenuSetStep { key: string; names: I18n; min: number; max: number; itemIds: string[] }
+export interface MenuSet {
+    id: string; names: I18n; descriptions: I18n; priceCents: number; days: number[]; from: string | null; to: string | null;
+    availableNow: boolean; steps: MenuSetStep[];
+}
+export interface DeviceMenu { currency: string; languages: string[]; categories: { id: string; names: I18n }[]; items: MenuItem[]; sets: MenuSet[] }
+export interface Payment { id: string; method: PayMethod; amountCents: number; tipCents: number; at: string; by: string }
+export interface TableSession {
+    id: string; tableKey: string; tableLabel: string; guests: number; totalCents: number; paidCents: number; tipCents: number;
+    openedAt: string; openedBy: string; payments?: Payment[];
+    billRequest?: { method: PayMethod | null; at: string; by: string; printCount?: number } | null;
+    touchedAt?: string | null; idleReleaseMs?: number; // mesa vacía: se libera sola pasado este tiempo
+}
+
+// Estado de una mesa (mismo criterio en sala y en caja): pinta el plano
+export type TableState = "libre" | "ocupada" | "cuenta" | "parcial" | "pagada";
+export const TABLE_STATES: Record<TableState, string> = {
+    libre: "Libre", ocupada: "Ocupada", cuenta: "Esperando cobro", parcial: "Pago parcial", pagada: "Pagada, sin liberar",
+};
+export function tableState(s: TableSession | null | undefined): TableState {
+    if (!s) return "libre";
+    if (s.totalCents > 0 && s.paidCents >= s.totalCents) return "pagada";
+    if (s.paidCents > 0) return "parcial";
+    if (s.billRequest) return "cuenta";
+    return "ocupada";
+}
+export interface OrderLine {
+    id: string; itemId: string; name: string; qty: number; unitCents: number; note: string; course: string;
+    options: { name: string; deltaCents: number }[]; voided: { at: string; by: string; reason: string } | null;
+    kind: "item" | "set";
+    set: { instanceKey: string; setName: string; stepKey?: string; stepName?: string } | null;
+    held: boolean; firedAt: string | null; served: { at: string; by: string } | null;
+    voidedQty: number; voids: { qty: number; reason: string; at: string; by: string }[];
+    priceChanges?: { fromCents: number; toCents: number; reason: string; at: string; by: string }[];
+    moves?: { qty: number; toTableLabel: string; at: string; by: string }[];
+    movedFrom?: { tableLabel: string } | null;
+}
+// Unidades que siguen en pie (lo que se cobra y se sirve)
+export const activeQty = (l: OrderLine) => (l.voided ? 0 : l.qty - (l.voidedQty || 0));
+
+// Motivos de anulación (el back acepta solo estos códigos; "otro" pide detalle)
+export const VOID_REASONS: { code: string; label: string }[] = [
+    { code: "cliente", label: "Solicitud del cliente" },
+    { code: "error_comanda", label: "Error al tomar la comanda" },
+    { code: "demora", label: "Demora de cocina" },
+    { code: "devuelto", label: "Plato devuelto" },
+    { code: "agotado", label: "Producto agotado" },
+    { code: "invitacion", label: "Invitación de la casa" },
+    { code: "otro", label: "Otro" },
+];
+export interface Order { id: string; sentAt: string; sentBy: string; totalCents: number; lines: OrderLine[]; movedFrom?: { tableLabel: string } | null }
+
+// Recibo (precuenta) que arma el back para llevar a la mesa
+export interface ReceiptLine {
+    name: string; qty: number; unitCents: number; totalCents: number; options: string[]; note: string;
+    priceNote: string; fromCents: number | null;
+    items: { name: string; step: string; options: string[]; extraCents: number }[];
+}
+export interface Receipt {
+    restaurant: string; legalName: string; branch: string; address: string; timezone: string; currency: string;
+    table: string; guests: number; openedAt: string; printedAt: string; printedBy: string; printCount: number; copy: boolean;
+    lines: ReceiptLine[]; totalCents: number; paidCents: number; dueCents: number;
+    payments: { method: PayMethod; amountCents: number }[];
+}
+
+// Motivos de un cambio de precio desde caja (el back acepta solo estos códigos)
+export const PRICE_REASONS: { code: string; label: string }[] = [
+    { code: "descuento", label: "Descuento" },
+    { code: "invitacion", label: "Invitación de la casa" },
+    { code: "agregado", label: "Agregado que no está en la carta" },
+    { code: "sin", label: "Se quitó algo del plato" },
+    { code: "error_precio", label: "Precio mal cargado" },
+    { code: "otro", label: "Otro" },
+];
+export type PayMethod = "cash" | "card" | "qr" | "other";
+export const PAY_LABELS: Record<PayMethod, string> = { cash: "Efectivo", card: "Tarjeta", qr: "QR", other: "Otro" };
+
+// Línea de la vista previa: solo vive en este equipo hasta que se envía
+export interface DraftLine {
+    uid: string; itemId: string; qty: number; options: { groupKey: string; optionKeys: string[] }[]; note: string;
+    hold?: boolean; // en espera hasta "marchar"
+    set?: { instanceKey: string; setId: string; stepKey: string }; // plato dentro de un menú por pasos
+}
+
+export const nameIn = (t: I18n, langs: string[]) =>
+    [...langs, "es", "en", "de", "it", "fr"].map((l) => t[l as keyof I18n]).find(Boolean) ?? "—";
+export const money = (cents: number, currency: string) =>
+    new Intl.NumberFormat("es-ES", { style: "currency", currency }).format(cents / 100);
+export const hhmm = (iso: string) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? "—" : new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit" }).format(d);
+};
+// Id de operación (el back lo usa para no guardar dos veces lo mismo)
+export const opId = () => crypto.randomUUID();
+
+// Precio de una línea de la vista previa, con la misma cuenta que hace el back
+// (es solo para mostrar: el back recalcula todo al enviar). Dentro de un menú
+// el plato va a 0 y suman solo los suplementos.
+export function draftUnitCents(item: MenuItem, options: DraftLine["options"], inSet = false) {
+    let unit = inSet ? 0 : item.priceCents;
+    for (const g of item.modifierGroups) {
+        const keys = options.find((o) => o.groupKey === g.key)?.optionKeys ?? [];
+        for (const k of keys) unit += g.options.find((o) => o.key === k)?.priceDeltaCents ?? 0;
+    }
+    return Math.max(0, unit);
+}
+
+// "8,50" o "8.50" → 850 (null si no es un importe válido)
+export function parseCents(v: string): number | null {
+    const t = v.trim().replace(",", ".");
+    if (!/^\d{1,6}(\.\d{1,2})?$/.test(t)) return null;
+    const [ent, dec = ""] = t.split(".");
+    return Number(ent) * 100 + Number(dec.padEnd(2, "0"));
+}
+export const centsToInput = (c: number) => (c / 100).toFixed(2).replace(".", ",");
+
+// Errores que sacan al empleado de la pantalla (equipo, sesión, local): los
+// maneja LocalDevice. El resto lo muestra cada pieza en su lugar.
+const FATAL = new Set(["DEVICE_NOT_PAIRED", "DEVICE_SIGNATURE", "DEVICE_REPLAY", "DEVICE_CLOCK", "RESTAURANT_DISABLED", "BRANCH_INACTIVE",
+    "STAFF_SESSION_EXPIRED", "STAFF_LOGIN_REQUIRED", "BRANCH_CLOSED"]);
+export const isFatal = (e: unknown) => e instanceof DeviceError && FATAL.has(e.code);
+
+// Total de la vista previa: platos sueltos + cada menú pedido (su precio una vez) + suplementos
+export function draftTotal(draft: DraftLine[], menu: DeviceMenu) {
+    const items = new Map(menu.items.map((i) => [i.id, i]));
+    const sets = new Map(menu.sets.map((s) => [s.id, s]));
+    let total = 0;
+    const seen = new Set<string>();
+    for (const d of draft) {
+        const it = items.get(d.itemId);
+        if (it) total += draftUnitCents(it, d.options, !!d.set) * d.qty;
+        if (d.set && !seen.has(d.set.instanceKey)) {
+            seen.add(d.set.instanceKey);
+            total += sets.get(d.set.setId)?.priceCents ?? 0;
+        }
+    }
+    return total;
+}
+export const instanceKey = () => `m-${Math.random().toString(36).slice(2, 10)}`;
+export const DAY_SHORT: Record<number, string> = { 1: "Lun", 2: "Mar", 3: "Mié", 4: "Jue", 5: "Vie", 6: "Sáb", 0: "Dom" };

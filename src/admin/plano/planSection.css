@@ -1,0 +1,72 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Plano del local
+   Solo lo propio de esta sección (prefijo ad-). Lo común del panel (botones
+   tipo línea, campos, listas, colores por tema) vive en adminDashboard.css.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.ad-plan { display: grid; gap: 22px; outline: none; }
+.ad-plan-floors { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; border-bottom: 1px solid rgba(var(--ad-fg-rgb), 0.14); }
+.ad-plan-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+.ad-plan-stage {
+    border-top: 1px solid rgba(var(--ad-fg-rgb), 0.14);
+    border-bottom: 1px solid rgba(var(--ad-fg-rgb), 0.14);
+    padding: clamp(10px, 2vh, 20px) 0;
+    overflow: auto;
+    touch-action: none; /* el dedo dibuja, no scrollea la página */
+}
+.ad-plan-svg {
+    display: block;
+    width: 100%;
+    max-height: 72vh;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: var(--ad-display);
+}
+.ad-plan-svg--table, .ad-plan-svg--wall, .ad-plan-svg--label { cursor: crosshair; }
+.ad-plan-svg--erase { cursor: not-allowed; }
+.ad-plan-floor { fill: rgba(var(--ad-fg-rgb), 0.025); stroke: rgba(var(--ad-fg-rgb), 0.3); stroke-width: 0.04; }
+.ad-plan-grid line { stroke: rgba(var(--ad-fg-rgb), 0.07); stroke-width: 0.02; }
+.ad-plan-wall { stroke: var(--ad-fg); stroke-width: 0.22; stroke-linecap: square; pointer-events: none; }
+.ad-plan-wall--draft { stroke: var(--ad-accent); stroke-dasharray: 0.3 0.2; }
+.ad-plan-wall-hit { stroke: transparent; stroke-width: 0.8; }
+.ad-plan-svg--select .ad-plan-wall-g { cursor: grab; }
+.ad-plan-svg--select .ad-plan-wall-hit:hover + .ad-plan-wall { stroke: var(--ad-accent); }
+.ad-plan-wall--on { stroke: var(--ad-accent); }
+.ad-plan-handle { fill: var(--ad-bg); stroke: var(--ad-accent); stroke-width: 0.08; cursor: move; }
+@media (pointer: coarse) { .ad-plan-handle { r: 0.5; } }
+.ad-plan-svg--erase .ad-plan-wall-hit:hover + .ad-plan-wall { stroke: var(--ad-danger); }
+.ad-plan-hit { cursor: grab; }
+.ad-plan-svg--erase .ad-plan-hit { cursor: not-allowed; }
+.ad-plan-top { fill: var(--ad-bg); stroke: rgba(var(--ad-fg-rgb), 0.7); stroke-width: 0.06; transition: stroke 0.2s var(--ad-ease); }
+.ad-plan-chair { fill: rgba(var(--ad-fg-rgb), 0.28); }
+.ad-plan-name {
+    fill: var(--ad-fg);
+    font-weight: 500;
+    letter-spacing: -0.03em;
+    text-anchor: middle;
+    dominant-baseline: central;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+}
+.ad-plan-table--selected .ad-plan-top { stroke: var(--ad-accent); stroke-width: 0.12; }
+.ad-plan-table--selected .ad-plan-chair { fill: var(--ad-accent); }
+.ad-plan-table--invalid .ad-plan-top { stroke: var(--ad-danger); stroke-width: 0.12; stroke-dasharray: 0.25 0.15; }
+.ad-plan-svg--erase .ad-plan-hit:hover .ad-plan-top { stroke: var(--ad-danger); }
+.ad-plan-label {
+    fill: rgba(var(--ad-fg-rgb), 0.6);
+    font: 400 0.62px var(--ad-font);
+    text-anchor: middle;
+    dominant-baseline: central;
+    cursor: grab;
+}
+.ad-plan-label--on { fill: var(--ad-accent); }
+.ad-plan-svg--erase .ad-plan-label:hover { fill: var(--ad-danger); }
+.ad-plan-edit { padding-left: 20px; border-left: 2px solid var(--ad-accent); }
+.ad-plan-list summary { list-style: none; width: max-content; }
+.ad-plan-list summary::-webkit-details-marker { display: none; }
+.ad-plan-list[open] summary { margin-bottom: 14px; }
+.ad-plan-pick { background: none; border: 0; padding: 0; color: var(--ad-fg); text-align: left; cursor: pointer; min-height: 44px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .ad-plan-top { transition: none; }
+}

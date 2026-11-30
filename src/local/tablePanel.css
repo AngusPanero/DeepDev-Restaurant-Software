@@ -1,0 +1,135 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Mesa elegida: totales, pestañas, comandas enviadas, anulación y cierre.
+   Prefijo lc-. La base (colores por tema, botones tipo línea) vive en localDevice.css.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.lc-tp { display: grid; gap: 18px; }
+.lc-tp-head { display: grid; gap: 6px; }
+.lc-tp-back { justify-self: start; }
+.lc-tp-title { margin: 0; font: 500 clamp(34px, 4.6vw, 56px)/0.94 var(--lc-display); letter-spacing: -0.045em; }
+.lc-tp-ok { margin: 0; font: 500 15px/1.4 var(--lc-font); color: var(--lc-accent); }
+.lc-tp-label { margin: 0; font: 500 14px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.64); }
+
+.lc-tp-open { display: grid; gap: 14px; justify-items: start; padding-top: 6px; }
+.lc-tp-guests span { min-width: 2.4ch; }
+
+/* Total / Abonado / Resta */
+.lc-tp-totals {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0;
+    border-top: 1px solid rgba(var(--lc-fg-rgb), 0.14);
+    border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14);
+}
+.lc-tp-totals div { padding: 12px 0; }
+.lc-tp-totals div + div { padding-left: 16px; border-left: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-tp-totals dt { font: 500 13px/1 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.58); }
+.lc-tp-totals dd { margin: 8px 0 0; font: 500 clamp(20px, 2.2vw, 28px)/1 var(--lc-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.lc-tp-due dd { color: var(--lc-accent); }
+.lc-tp-paid dd { color: rgba(var(--lc-fg-rgb), 0.5); }
+
+/* Sin overflow: con overflow-x:auto el navegador también activa el scroll vertical (la raya de la pestaña sobresale 1px) */
+.lc-tp-tabs { display: flex; flex-wrap: wrap; gap: 0 26px; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-tp-tabs .lc-tab { white-space: nowrap; }
+
+/* Comandas enviadas */
+.lc-tp-orders { display: grid; gap: 22px; }
+.lc-tp-order { display: grid; gap: 4px; }
+.lc-tp-order-head { margin: 0; font: 500 13px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.58); }
+.lc-tp-lines { list-style: none; margin: 0; padding: 0; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-tp-line { border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.1); }
+.lc-tp-line-row { display: grid; grid-template-columns: 2.6ch minmax(0, 1fr) auto auto; align-items: baseline; gap: 10px 14px; padding: 12px 0; }
+.lc-tp-line-qty { font: 500 16px/1 var(--lc-display); color: var(--lc-accent); font-variant-numeric: tabular-nums; }
+.lc-tp-line-main { min-width: 0; }
+.lc-tp-line-name { margin: 0; font: 500 17px/1.25 var(--lc-display); letter-spacing: -0.015em; }
+.lc-tp-line-sub { margin: 4px 0 0; font: 400 14px/1.4 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.6); }
+.lc-tp-line-price { font: 500 16px/1 var(--lc-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lc-tp-line--void .lc-tp-line-name, .lc-tp-line--void .lc-tp-line-price, .lc-tp-line--void .lc-tp-line-qty { text-decoration: line-through; color: rgba(var(--lc-fg-rgb), 0.4); }
+.lc-tp-void {
+    min-height: 44px; padding: 0; background: none; border: 0; cursor: pointer;
+    font: 500 14px/1 var(--lc-font); color: var(--lc-danger);
+}
+.lc-tp-voidform { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px; padding: 0 0 14px 3.2ch; }
+.lc-tp-reason { flex: 1 1 220px; }
+
+/* Cobros registrados y cierre */
+.lc-tp-pay { display: grid; gap: 20px; }
+.lc-tp-payments { list-style: none; margin: 0; padding: 0; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-tp-payments li {
+    display: flex; justify-content: space-between; gap: 16px; padding: 12px 0;
+    border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.1);
+    font: 400 15px/1.4 var(--lc-font); font-variant-numeric: tabular-nums;
+}
+.lc-tp-close { display: grid; gap: 14px; justify-items: start; }
+
+/* Seguimiento: qué falta servir y qué está en espera */
+.lc-tp-track { display: grid; gap: 10px; padding-bottom: 6px; }
+.lc-tp-track-actions { display: flex; flex-wrap: wrap; gap: 4px 24px; }
+
+/* Casilla "salió" a la izquierda de cada plato (zona táctil de 44 px) */
+.lc-tp-line-row:has(.lc-tp-served, .lc-tp-fire) { align-items: center; }
+.lc-tp-served {
+    display: inline-flex; align-items: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0;
+    background: none; border: 0; cursor: pointer; color: var(--lc-accent);
+    font: 500 15px/1 var(--lc-display); font-variant-numeric: tabular-nums;
+}
+.lc-tp-served span {
+    display: inline-grid; place-items: center; width: 22px; height: 22px;
+    border: 1.5px solid rgba(var(--lc-fg-rgb), 0.4); border-radius: 3px; font-size: 14px; color: var(--lc-bg);
+}
+.lc-tp-served--on span { background: var(--lc-accent); border-color: var(--lc-accent); }
+.lc-tp-fire {
+    min-height: 44px; padding: 0; background: none; border: 0; cursor: pointer;
+    font: 500 13px/1 var(--lc-font); color: var(--lc-accent); text-decoration: underline; text-underline-offset: 5px;
+}
+.lc-tp-line-row { grid-template-columns: 4.6ch minmax(0, 1fr) auto auto; }
+.lc-tp-held { font: 500 13px/1 var(--lc-font); color: var(--lc-accent); }
+.lc-tp-step { font: 500 13px/1 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.55); }
+.lc-tp-line--set .lc-tp-line-name { font-size: 18px; }
+.lc-tp-line--set .lc-tp-line-qty { font-size: 13px; }
+.lc-tp-line--insub .lc-tp-line-row { padding-left: 12px; }
+.lc-tp-line--served .lc-tp-line-name { color: rgba(var(--lc-fg-rgb), 0.5); }
+
+/* Anulación por unidades y motivo */
+.lc-tp-voidqty { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; flex-basis: 100%; }
+.lc-tp-voidnote { color: var(--lc-danger); }
+.lc-pay-field select {
+    min-height: 48px; padding: 0 28px 0 0; background: transparent; border: 0;
+    border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.24); color: var(--lc-fg);
+    font: 500 17px/1.2 var(--lc-display); outline: none; appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: calc(100% - 12px) 55%, calc(100% - 7px) 55%; background-size: 5px 5px; background-repeat: no-repeat;
+}
+.lc-pay-field select:focus { border-bottom-color: var(--lc-accent); }
+.lc-pay-field select option { color: #0A1421; }
+
+/* ── Estado de la mesa y "pidió la cuenta" ───────────────────────────────── */
+.lc-tp-bill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; padding: 10px 0; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.12); }
+.lc-tp-bill-state { margin: 0; display: inline-flex; align-items: center; flex-wrap: wrap; font: 500 16px/1.3 var(--lc-display); color: var(--st, var(--lc-fg)); }
+.lc-tp-bill-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; }
+
+/* ── Mover y precio ──────────────────────────────────────────────────────── */
+.lc-tp-order-bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 18px; }
+.lc-tp-act {
+    min-height: 36px; padding: 0; background: none; border: 0; cursor: pointer;
+    font: 500 13px/1 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.6);
+    text-decoration: underline; text-underline-offset: 4px; text-decoration-color: rgba(var(--lc-fg-rgb), 0.25);
+}
+.lc-tp-act:hover, .lc-tp-act:focus-visible { color: var(--lc-accent); text-decoration-color: var(--lc-accent); }
+.lc-tp-line-acts { margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 0 18px; }
+.lc-tp-pricenote { color: var(--lc-accent); }
+.lc-tp-line--moved { padding: 6px 0; opacity: 0.7; }
+.lc-tp-line--moved .lc-tp-line-sub { margin: 0; }
+
+/* Aviso: recibo impreso sin pagar y se quiere sumar algo */
+.lc-tp-pending { display: grid; gap: 10px; padding: 12px 0 14px 14px; margin-bottom: 12px; border-left: 2px solid var(--st-cuenta, var(--lc-accent)); }
+.lc-tp-pending-text { margin: 0; font: 500 15px/1.45 var(--lc-font); color: var(--st-cuenta, var(--lc-fg)); text-wrap: pretty; }
+.lc-tp-pending-actions { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+
+/* Título de la mesa con "Liberar mesa" al lado (solo si no tiene nada cargado) */
+.lc-tp-titlebar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; }
+.lc-tp-idle { color: var(--st-cuenta, var(--lc-accent)); }
+
+/* Mover a otra mesa (arriba de la cuenta) y título del panel Agregar en la caja */
+.lc-tp-movebar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; padding-bottom: 6px; }
+.lc-tp-paneltitle { margin: 0 0 6px; font: 500 13px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.55); }

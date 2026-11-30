@@ -1,0 +1,25 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Cobro: forma de pago, importe, propina, vuelto y clave.
+   Prefijo lc-. La base (colores por tema, botones tipo línea) vive en localDevice.css.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.lc-pay { display: grid; gap: 16px; }
+.lc-pay-methods { display: flex; flex-wrap: wrap; gap: 4px 26px; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-pay-method {
+    min-height: 52px; padding: 0; background: none; border: 0; cursor: pointer;
+    color: rgba(var(--lc-fg-rgb), 0.5); font: 500 18px/1 var(--lc-display); touch-action: manipulation;
+}
+.lc-pay-method--on { color: var(--lc-fg); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 10px; text-decoration-color: var(--lc-accent); }
+.lc-pay-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px 22px; }
+.lc-pay-field { display: grid; gap: 6px; }
+.lc-pay-field span { font: 500 13px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.6); }
+.lc-pay-field input {
+    min-height: 48px; padding: 0; background: transparent; border: 0;
+    border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.24); color: var(--lc-fg);
+    font: 500 20px/1.2 var(--lc-display); font-variant-numeric: tabular-nums; outline: none;
+}
+.lc-pay-field input:focus { border-bottom-color: var(--lc-accent); }
+.lc-pay-quick { display: flex; flex-wrap: wrap; gap: 2px 22px; }
+.lc-pay-change { margin: 0; font: 500 clamp(20px, 2vw, 26px)/1 var(--lc-display); color: var(--lc-accent); font-variant-numeric: tabular-nums; }
+.lc-pay > .lc-line { justify-self: start; }
+.lc-pay-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 26px; }

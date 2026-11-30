@@ -1,0 +1,105 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Densidad compacta de /local (sala y caja): tipografía y aire un ~15 % más
+   chicos para evitar scrolls en pantallas de notebook o tablets chicas. Se
+   carga después del resto y solo pisa tamaños. Las zonas táctiles quedan en
+   40–44 px como mínimo.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* Base */
+.lc-root .lc-top { min-height: 54px; padding-top: max(6px, env(safe-area-inset-top)); padding-bottom: 6px; }
+.lc-root .lc-kicker { font-size: 13px; }
+.lc-root .lc-who { font-size: clamp(14px, 1.1vw, 16px); gap: 18px; }
+.lc-root .lc-body { gap: clamp(14px, 2.4vh, 24px); padding-top: clamp(14px, 2.6vh, 28px); }
+.lc-root .lc-title { font-size: clamp(30px, min(4.4vw, 8vh), 64px); }
+.lc-root .lc-text { font-size: clamp(14px, 1vw, 16px); }
+.lc-root .lc-notice { font-size: 14px; }
+.lc-root .lc-meta { font-size: 13px; }
+.lc-root .lc-line { min-height: 40px; font-size: clamp(14px, 1vw, 16px); }
+.lc-root .lc-person { min-height: 54px; }
+.lc-root .lc-person-name { font-size: clamp(18px, 1.7vw, 24px); }
+.lc-root .lc-person-role { font-size: 13px; }
+.lc-root .lc-key { min-height: 52px; font-size: clamp(22px, 2.4vw, 28px); }
+
+/* Plano */
+.lc-root .lc-floor { gap: 10px; }
+.lc-root .lc-tab { min-height: 44px; font-size: clamp(15px, 1.1vw, 17px); }
+.lc-root .lc-floor-name { min-height: 44px; font-size: clamp(15px, 1.1vw, 17px); }
+.lc-root .lc-view { min-height: 44px; font-size: 13px; }
+.lc-root .lc-legend-item { font-size: 12px; }
+.lc-root .lc-pending { padding-top: 6px; padding-bottom: 6px; }
+.lc-root .lc-pending-text { font-size: 14px; }
+.lc-root .lc-pending-table { font-size: 15px; min-height: 36px; }
+
+/* Mesa / cuenta */
+.lc-root .lc-tp { gap: 12px; }
+.lc-root .lc-tp-title { font-size: clamp(26px, 3.2vw, 40px); }
+.lc-root .lc-tp-label { font-size: 13px; }
+.lc-root .lc-tp-ok { font-size: 14px; }
+.lc-root .lc-tp-totals div { padding-top: 8px; padding-bottom: 8px; }
+.lc-root .lc-tp-totals dt { font-size: 12px; }
+.lc-root .lc-tp-totals dd { margin-top: 5px; font-size: clamp(17px, 1.6vw, 22px); }
+.lc-root .lc-tp-bill { padding: 6px 0; }
+.lc-root .lc-tp-bill-state { font-size: 14px; }
+.lc-root .lc-tp-line-row { padding: 8px 0; gap: 6px 12px; }
+.lc-root .lc-tp-line-name { font-size: 15px; }
+.lc-root .lc-tp-line-qty, .lc-root .lc-tp-line-price { font-size: 14px; }
+.lc-root .lc-tp-line-sub { font-size: 13px; margin-top: 2px; }
+.lc-root .lc-tp-order-head { font-size: 12px; }
+.lc-root .lc-tp-void, .lc-root .lc-tp-act { min-height: 36px; font-size: 12px; }
+.lc-root .lc-tp-pending { padding: 8px 0 10px 12px; margin-bottom: 8px; }
+.lc-root .lc-tp-pending-text { font-size: 14px; }
+.lc-root .lc-tp-payments li { padding: 8px 0; font-size: 14px; }
+
+/* Agregar */
+.lc-root .lc-oc-search { min-height: 44px; font-size: 15px; }
+.lc-root .lc-oc-cat { min-height: 42px; font-size: 14px; }
+.lc-root .lc-oc-item { min-height: 46px; }
+.lc-root .lc-oc-item-name { font-size: 15px; }
+.lc-root .lc-oc-item-price { font-size: 14px; }
+.lc-root .lc-oc-title { font-size: clamp(18px, 1.6vw, 22px); }
+.lc-root .lc-oc-grid { gap: 14px 12px; grid-template-columns: repeat(auto-fill, minmax(clamp(110px, 20cqi, 168px), 1fr)); }
+.lc-root .lc-oc-tile { gap: 5px; }
+.lc-root .lc-oc-tile-name { font-size: 14px; }
+.lc-root .lc-oc-tile-price { font-size: 13px; }
+.lc-root .lc-oc-qtykey { min-height: 44px; font-size: 17px; }
+.lc-root .lc-oc-qtyinput input { min-height: 44px; font-size: 17px; }
+.lc-root .lc-oc-qty button { width: 40px; height: 40px; font-size: 20px; }
+.lc-root .lc-oc-qty span { font-size: 16px; }
+.lc-root .lc-oc-qty--big button { min-width: 46px; min-height: 46px; font-size: 22px; }
+.lc-root .lc-oc-qty--big span { font-size: 24px; }
+.lc-root .lc-oc-line-name { font-size: 14px; }
+.lc-root .lc-oc-total { font-size: clamp(20px, 2vw, 26px); }
+.lc-root .lc-oc-hold { min-height: 36px; font-size: 12px; }
+.lc-root .lc-oc-group-title { font-size: 18px; }
+.lc-root .lc-sp-item { min-height: 52px; }
+.lc-root .lc-sp-item-name { font-size: 16px; }
+.lc-root .lc-sp-title { font-size: clamp(20px, 2vw, 26px); }
+
+/* Cobro */
+.lc-root .lc-pay-method { min-height: 44px; font-size: 16px; }
+.lc-root .lc-pay-field input, .lc-root .lc-pay-field select { min-height: 42px; font-size: 16px; }
+.lc-root .lc-pay-change { font-size: clamp(17px, 1.6vw, 22px); }
+
+/* Mover, hojas y modal */
+.lc-root .lc-mv-check, .lc-root .lc-mv-table { min-height: 48px; }
+.lc-root .lc-mv-item-name { font-size: 15px; }
+.lc-root .lc-mv-table-name { font-size: 16px; }
+.lc-root .lc-mv-what, .lc-root .lc-mv-total { font-size: 17px; }
+.lc-root .lc-sheet-title { font-size: clamp(19px, 1.8vw, 24px); }
+.lc-root .lc-pm-title { font-size: 20px; }
+
+/* Caja */
+.lc-root .lc-ed { gap: 10px; }
+.lc-root .lc-ed-bar { padding-bottom: 8px; }
+.lc-root .lc-ed-counts dd { font-size: clamp(17px, 1.5vw, 22px); }
+.lc-root .lc-ed-counts dt { font-size: 11px; }
+.lc-root .lc-ed-title { font-size: clamp(22px, 2vw, 28px); }
+.lc-root .lc-ed-row { min-height: 50px; }
+.lc-root .lc-ed-row-name { font-size: 17px; }
+.lc-root .lc-ed-row-amount { font-size: 16px; }
+.lc-root .lc-ed-row-st { font-size: 13px; }
+.lc-root .lc-oc-qtykeys { flex-basis: 280px; }
+.lc-root .lc-oc-flash { min-width: 0; flex-basis: 100%; min-height: 1.3em; }
+.lc-root .lc-oc-qtykeys { grid-template-columns: repeat(10, minmax(30px, 1fr)); flex: 1 1 260px; }
+.lc-root .lc-oc-qtybar > .lc-tp-label { flex-basis: 100%; }
+.lc-root .lc-oc-qtyinput input { width: 3.4ch; }

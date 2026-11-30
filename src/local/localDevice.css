@@ -162,51 +162,6 @@
 .lc-key:active { color: var(--lc-accent); background: rgba(var(--lc-fg-rgb), 0.05); }
 .lc-key:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: -2px; }
 
-/* ── Plano ──────────────────────────────────────────────────────────────── */
-.lc-floor { display: grid; gap: 16px; }
-.lc-tabs { display: flex; flex-wrap: wrap; gap: 4px 28px; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
-.lc-tab {
-    position: relative;
-    min-height: 52px;
-    padding: 0;
-    background: none;
-    border: 0;
-    color: rgba(var(--lc-fg-rgb), 0.5);
-    font: 500 clamp(17px, 1.3vw, 20px)/1 var(--lc-display);
-    cursor: pointer;
-}
-.lc-tab::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--lc-accent); transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.5s var(--lc-ease); }
-.lc-tab--on { color: var(--lc-fg); }
-.lc-tab--on::after { transform: scaleX(1); }
-.lc-floor-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 28px; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
-.lc-floor-bar .lc-tabs { border-bottom: 0; }
-.lc-floor-name { margin: 0; min-height: 52px; display: flex; align-items: center; font: 500 clamp(17px, 1.3vw, 20px)/1 var(--lc-display); letter-spacing: -0.015em; }
-.lc-views { display: flex; gap: 4px 20px; }
-.lc-view {
-    min-height: 52px;
-    padding: 0;
-    background: none;
-    border: 0;
-    color: rgba(var(--lc-fg-rgb), 0.5);
-    font: 500 14px/1 var(--lc-font);
-    cursor: pointer;
-    touch-action: manipulation;
-}
-.lc-view--on { color: var(--lc-accent); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
-.lc-view:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: 3px; }
-.lc-tables { list-style: none; margin: 0; padding: 0; }
-.lc-tables li { border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
-.lc-person--on { padding-left: 10px; color: var(--lc-accent); }
-.lc-plan { display: block; width: 100%; max-height: calc(100svh - 240px); font-family: var(--lc-display); user-select: none; -webkit-user-select: none; }
-.lc-plan-floor { fill: rgba(var(--lc-fg-rgb), 0.025); stroke: rgba(var(--lc-fg-rgb), 0.3); stroke-width: 0.04; }
-.lc-plan-wall { stroke: var(--lc-fg); stroke-width: 0.22; stroke-linecap: square; }
-.lc-plan-table { cursor: pointer; outline: none; }
-.lc-plan-top { fill: var(--lc-bg); stroke: rgba(var(--lc-fg-rgb), 0.7); stroke-width: 0.06; }
-.lc-plan-chair { fill: rgba(var(--lc-fg-rgb), 0.28); }
-.lc-plan-name { fill: var(--lc-fg); font-weight: 500; letter-spacing: -0.03em; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-.lc-plan-table--on .lc-plan-top, .lc-plan-table:focus-visible .lc-plan-top { stroke: var(--lc-accent); stroke-width: 0.12; }
-.lc-plan-table--on .lc-plan-chair { fill: var(--lc-accent); }
-.lc-plan-label { fill: rgba(var(--lc-fg-rgb), 0.6); font: 400 0.62px var(--lc-font); text-anchor: middle; dominant-baseline: central; }
 
 /* ── Responsive ─────────────────────────────────────────────────────────── */
 @media (max-width: 760px) {
@@ -221,3 +176,7 @@
 @media (prefers-reduced-motion: reduce) {
     .lc-person, .lc-tab::after, .lc-dot { transition: none; }
 }
+
+/* Motivo por el que se pide código otra vez */
+.lc-why { max-width: 52ch; padding-left: 12px; border-left: 2px solid var(--lc-danger); color: rgba(var(--lc-fg-rgb), 0.75); }
+.lc-why span { color: rgba(var(--lc-fg-rgb), 0.5); }

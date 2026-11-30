@@ -1,0 +1,34 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Menús con precio cerrado.
+   Solo lo propio de esta sección (prefijo ad-mn-). Lo común del panel
+   (botones tipo línea, campos, listas, colores por tema) vive en adminDashboard.css.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.ad-mn-tag { font: 500 14px/1 var(--ad-font); }
+.ad-mn-price {
+    font: 500 clamp(17px, 1.3vw, 20px)/1 var(--ad-display);
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+}
+.ad-mn-editor { padding-left: 20px; border-left: 2px solid var(--ad-accent); margin-bottom: 18px; }
+.ad-mn-when { display: grid; gap: 12px; }
+.ad-mn-when .ad-choice { justify-self: start; }
+.ad-mn-hours { display: flex; flex-wrap: wrap; gap: 12px 24px; }
+.ad-mn-hours .ad-field { width: 150px; }
+
+.ad-mn-steps { display: grid; gap: 18px; }
+.ad-mn-steps > .ad-preset { justify-self: start; }
+.ad-mn-step {
+    display: grid;
+    gap: 16px;
+    padding: 18px 0 18px 18px;
+    border-left: 1px solid rgba(var(--ad-fg-rgb), 0.18);
+}
+.ad-mn-pick { margin: 0; padding: 0; border: 0; display: grid; gap: 8px; }
+.ad-mn-pick legend { padding: 0; margin-bottom: 6px; }
+.ad-actions--start { justify-content: flex-start; gap: 4px 20px; align-items: center; }
+
+@media (max-width: 860px) {
+    .ad-mn-editor { padding-left: 14px; }
+    .ad-mn-step { padding-left: 12px; }
+}

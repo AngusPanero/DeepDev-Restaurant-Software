@@ -1,0 +1,21 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Locales y horarios de pedidos online
+   Solo lo propio de esta sección (prefijo ad-). Lo común del panel (botones
+   tipo línea, campos, listas, colores por tema) vive en adminDashboard.css.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.ad-slots { display: grid; gap: 18px; }
+
+/* Carga de horarios nuevos */
+.ad-slot-new { display: grid; gap: 20px; padding-left: 20px; border-left: 1px solid rgba(var(--ad-fg-rgb), 0.18); }
+.ad-slot-new > .ad-line { justify-self: start; }
+.ad-slot-step { display: grid; gap: 10px; }
+.ad-slot-step > .ad-line { justify-self: start; }
+
+.ad-range { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 24px; }
+.ad-range .ad-field { width: 150px; }
+.ad-slot-new .ad-text b { color: var(--ad-fg); font-weight: 500; }
+
+@media (max-width: 860px) {
+    .ad-slot-new { padding-left: 14px; }
+}

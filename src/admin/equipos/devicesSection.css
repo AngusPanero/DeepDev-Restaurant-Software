@@ -1,0 +1,34 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Equipos del local
+   Solo lo propio de esta sección (prefijo ad-). Lo común del panel (botones
+   tipo línea, campos, listas, colores por tema) vive en adminDashboard.css.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* Código de emparejamiento: grande y legible desde lejos */
+.ad-code {
+    margin: 0;
+    font: 500 clamp(56px, min(9vw, 14vh), 120px)/0.9 var(--ad-display);
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    color: var(--ad-accent);
+    user-select: all;
+}
+.ad-code span { display: inline-block; width: 0.3em; }
+
+/* Tipo de equipo (Sala / Caja): filas de texto, raya de acento en el elegido */
+.ad-dv-kind { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 28px; margin: 6px 0 4px; }
+.ad-dv-kind-opt {
+    display: grid; gap: 4px; padding: 12px 0 14px; text-align: left; cursor: pointer;
+    background: none; border: 0; border-bottom: 1px solid rgba(var(--ad-fg-rgb), 0.14); color: var(--ad-fg);
+    position: relative; min-height: 44px;
+}
+.ad-dv-kind-opt::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--ad-accent);
+    transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.6s var(--ad-ease);
+}
+.ad-dv-kind-opt--on::after { transform: scaleX(1); }
+.ad-dv-kind-name { font: 500 18px/1.1 var(--ad-display); letter-spacing: -0.02em; }
+.ad-dv-kind-opt--on .ad-dv-kind-name { color: var(--ad-accent); }
+.ad-dv-kind-hint { font: 400 13px/1.4 var(--ad-font); color: rgba(var(--ad-fg-rgb), 0.6); }
+.ad-dv-kind-opt:focus-visible { outline: 2px solid var(--ad-accent); outline-offset: 4px; }
+@media (prefers-reduced-motion: reduce) { .ad-dv-kind-opt::after { transition: none; } }

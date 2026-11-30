@@ -1,0 +1,117 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Plano del local en el equipo: plantas, vistas y estado de cada mesa.
+   Prefijo lc-. La base (colores por tema, botones, filas) vive en localDevice.css.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.lc-floor { display: grid; gap: 16px; }
+.lc-tabs { display: flex; flex-wrap: wrap; gap: 4px 28px; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-tab {
+    position: relative;
+    min-height: 52px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: rgba(var(--lc-fg-rgb), 0.5);
+    font: 500 clamp(17px, 1.3vw, 20px)/1 var(--lc-display);
+    cursor: pointer;
+}
+.lc-tab::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--lc-accent); transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.5s var(--lc-ease); }
+.lc-tab--on { color: var(--lc-fg); }
+.lc-tab--on::after { transform: scaleX(1); }
+.lc-floor-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 28px; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-floor-bar .lc-tabs { border-bottom: 0; }
+.lc-floor-name { margin: 0; min-height: 52px; display: flex; align-items: center; font: 500 clamp(17px, 1.3vw, 20px)/1 var(--lc-display); letter-spacing: -0.015em; }
+.lc-views { display: flex; gap: 4px 20px; }
+.lc-view {
+    min-height: 52px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: rgba(var(--lc-fg-rgb), 0.5);
+    font: 500 14px/1 var(--lc-font);
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.lc-view--on { color: var(--lc-accent); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.lc-view:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: 3px; }
+.lc-tables { list-style: none; margin: 0; padding: 0; }
+.lc-tables li { border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-person--on { padding-left: 10px; color: var(--lc-accent); }
+.lc-plan { display: block; width: 100%; max-height: calc(100svh - 240px); font-family: var(--lc-display); user-select: none; -webkit-user-select: none; }
+.lc-plan-floor { fill: rgba(var(--lc-fg-rgb), 0.025); stroke: rgba(var(--lc-fg-rgb), 0.3); stroke-width: 0.04; }
+.lc-plan-wall { stroke: var(--lc-fg); stroke-width: 0.22; stroke-linecap: square; }
+.lc-plan-table { cursor: pointer; outline: none; }
+.lc-plan-top { fill: var(--lc-bg); stroke: rgba(var(--lc-fg-rgb), 0.7); stroke-width: 0.06; }
+.lc-plan-chair { fill: rgba(var(--lc-fg-rgb), 0.28); }
+.lc-plan-name { fill: var(--lc-fg); font-weight: 500; letter-spacing: -0.03em; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.lc-plan-table--on .lc-plan-top, .lc-plan-table:focus-visible .lc-plan-top { stroke: var(--lc-accent); stroke-width: 0.12; }
+.lc-plan-table--on .lc-plan-chair { fill: var(--lc-accent); }
+.lc-plan-label { fill: rgba(var(--lc-fg-rgb), 0.6); font: 400 0.62px var(--lc-font); text-anchor: middle; dominant-baseline: central; }
+
+/* Mesa abierta: relleno con el acento y total debajo del número */
+.lc-plan-table--busy .lc-plan-top { fill: color-mix(in srgb, var(--lc-accent) 22%, var(--lc-bg)); stroke: var(--lc-accent); }
+.lc-plan-table--busy .lc-plan-chair { fill: var(--lc-accent); }
+.lc-plan-total { fill: var(--lc-accent); font-weight: 500; text-anchor: middle; dominant-baseline: central; pointer-events: none; font-variant-numeric: tabular-nums; }
+.lc-plan-table--on .lc-plan-top { stroke: var(--lc-fg); stroke-width: 0.14; }
+.lc-busy { color: var(--lc-accent); }
+
+@media (prefers-reduced-motion: reduce) {
+    .lc-tab::after { transition: none; }
+}
+
+/* ── Estado de cada mesa por color (sala y caja usan lo mismo) ───────────────
+   ocupada = acento · esperando cobro = ámbar · pago parcial = coral · pagada = verde.
+   El color nunca va solo: el estado también se lee en el texto y en el aria-label. */
+.lc-root {
+    --st-ocupada: var(--lc-accent);
+    --st-cuenta: #E9B44C;
+    --st-parcial: #F2795A;
+    --st-pagada: #3FC28F;
+}
+.lc-root.theme-light {
+    --st-cuenta: #B7791F;
+    --st-parcial: #D2482A;
+    --st-pagada: #16855C;
+}
+.lc-st--ocupada { --st: var(--st-ocupada); }
+.lc-st--cuenta  { --st: var(--st-cuenta); }
+.lc-st--parcial { --st: var(--st-parcial); }
+.lc-st--pagada  { --st: var(--st-pagada); }
+
+.lc-plan-table--busy .lc-plan-top { fill: color-mix(in srgb, var(--st) 22%, var(--lc-bg)); stroke: var(--st); }
+.lc-plan-table--busy .lc-plan-chair { fill: var(--st); }
+.lc-plan-table--busy .lc-plan-total { fill: var(--st); }
+.lc-plan-table--busy.lc-plan-table--on .lc-plan-top { stroke: var(--lc-fg); }
+/* Pidió la cuenta: el borde late suave para que se vea desde lejos */
+.lc-st--cuenta.lc-plan-table--busy .lc-plan-top { animation: lc-st-pulse 1.8s ease-in-out infinite; }
+@keyframes lc-st-pulse { 50% { stroke-width: 0.16; } }
+
+.lc-floor-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; }
+.lc-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.lc-legend-item { display: inline-flex; align-items: center; gap: 7px; font: 500 13px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.72); }
+.lc-legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--st, rgba(var(--lc-fg-rgb), 0.3)); margin-right: 8px; vertical-align: middle; flex: none; }
+.lc-legend-item .lc-legend-dot { margin-right: 0; }
+.lc-st-text { color: var(--st); }
+@media (prefers-reduced-motion: reduce) { .lc-st--cuenta.lc-plan-table--busy .lc-plan-top { animation: none; } }
+
+/* ── Comanda armada y sin enviar (en este equipo) ─────────────────────────────
+   Aro punteado que avanza alrededor de la mesa + aviso arriba del plano con
+   botones para ir directo. Pasa mucho que no se toca "Enviar comanda". */
+.lc-plan-pending {
+    fill: none; stroke: var(--lc-accent); stroke-width: 0.1; stroke-dasharray: 0.35 0.25;
+    animation: lc-pending-run 1.4s linear infinite; pointer-events: none;
+}
+@keyframes lc-pending-run { to { stroke-dashoffset: -1.2; } }
+.lc-pending {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px;
+    padding: 10px 0 10px 14px; border-left: 2px solid var(--lc-accent);
+}
+.lc-pending-mark { width: 9px; height: 9px; border-radius: 50%; border: 2px dashed var(--lc-accent); flex: none; }
+.lc-pending-text { font: 500 15px/1.3 var(--lc-font); color: var(--lc-fg); }
+.lc-pending-table {
+    min-height: 40px; padding: 0; background: none; border: 0; cursor: pointer;
+    font: 500 17px/1 var(--lc-display); letter-spacing: -0.015em; color: var(--lc-accent);
+    text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px;
+}
+.lc-pending-tag { color: var(--lc-accent); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .lc-plan-pending { animation: none; } }
