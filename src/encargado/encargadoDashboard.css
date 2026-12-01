@@ -102,3 +102,10 @@
 .lc-ed-arrived:not(:empty) { animation: lc-ed-arrive 0.9s cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes lc-ed-arrive { 0% { opacity: 0; transform: translateY(6px); } 100% { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .lc-ed-arrived:not(:empty) { animation: none; } }
+
+/* Reservas: agenda en lugar de los paneles y aviso de "liberar pronto" */
+.lc-ed-res { padding: clamp(12px, 2vw, 22px) clamp(14px, 2.4vw, 28px); overflow-y: auto; min-height: 0; }
+.lc-ed-freesoon {
+    margin: 0; padding: 8px clamp(14px, 2.4vw, 28px) 8px 14px; border-left: 2px solid var(--st-res, var(--lc-accent));
+    font: 600 14px/1.35 var(--lc-font); color: var(--lc-fg);
+}

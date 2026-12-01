@@ -155,6 +155,21 @@ export function messageFor(err: unknown): string {
         case "TARGET_HAS_ITEMS": case "TARGET_OPEN_EMPTY": return "La mesa destino cambió mientras tanto. Volvé a elegirla para ver cómo queda.";
         case "BILL_PENDING": return "Esa mesa tiene el recibo impreso y no pagó nada.";
         case "NOTHING_TO_PRINT": return "La mesa todavía no tiene consumo para el recibo.";
+        case "RESERVATION_CONFLICT": {
+            const c = Array.isArray(err.data.conflicts) ? (err.data.conflicts as { tables: string[]; from: string; to: string }[])[0] : null;
+            return c ? `Choca con otra reserva de la mesa ${c.tables.join(", ")} (${c.from}–${c.to}). Entre reservas tiene que haber al menos ${err.data.gapMin ?? 30} min.` : "Choca con otra reserva de esa mesa.";
+        }
+        case "RESERVATIONS_BUSY": return "Se está guardando otra reserva. Probá de nuevo en un momento.";
+        case "RESERVATION_IN_PAST": return "Esa hora ya pasó.";
+        case "RESERVATION_TOO_FAR": return "Solo se puede reservar hasta un año adelante.";
+        case "RESERVATION_NOT_EDITABLE": return "La reserva ya no está confirmada (la sentaron, la cancelaron o no vino).";
+        case "NO_SHOW_TOO_EARLY": return "Todavía no es la hora de la reserva: si no vienen, cancelala.";
+        case "TABLE_NOT_FOUND": return "Esa mesa ya no está en el plano.";
+        case "ALLERGENS_REQUIRED": return `Marcá los alérgenos de ${typeof err.data.itemName === "string" ? err.data.itemName : "cada plato creado"} (o “Sin alérgenos”).`;
+        case "SEAT_OUT_OF_TIME": return "Solo se puede sentar desde 3 h antes hasta que termina la reserva.";
+        case "RESERVATION_MENU_UNAVAILABLE": return "Esa mesa no tiene ese menú especial.";
+        case "SPECIAL_NEEDS_DESK": return "El menú especial solo lo quita Caja o el dueño.";
+        case "SPECIAL_NOT_MOVABLE": return "El menú especial no se mueve de mesa.";
     }
     return "No se pudo completar. Probá de nuevo.";
 }
@@ -168,6 +183,7 @@ export interface MenuItem {
     id: string; categoryId: string; names: I18n; descriptions: I18n; priceCents: number; course: string;
     allergens: string[]; diet: { vegetarian?: boolean; vegan?: boolean; glutenFree?: boolean }; modifierGroups: MenuGroup[]; imageUrl: string | null;
     soldOut?: boolean; // lo marcó cocina o barra: no se puede pedir
+    station?: string; // cocina | barra
 }
 // Los 14 alérgenos UE, para que el camarero los vea al pedir (mismas claves que el back)
 export const ALLERGEN_LABELS: Record<string, string> = {
@@ -187,7 +203,45 @@ export interface TableSession {
     openedAt: string; openedBy: string; payments?: Payment[];
     billRequest?: { method: PayMethod | null; at: string; by: string; printCount?: number } | null;
     touchedAt?: string | null; idleReleaseMs?: number; // mesa vacía: se libera sola pasado este tiempo
+    openedById?: string | null;
+    reservationId?: string | null; // reserva sentada en esta mesa
 }
+
+// ── Reservas ────────────────────────────────────────────────────────────────
+export type ReservationStatus = "confirmada" | "sentada" | "no_vino" | "cancelada";
+export const RESERVATION_STATUS: Record<ReservationStatus, string> = { confirmada: "Confirmada", sentada: "Sentada", no_vino: "No vino", cancelada: "Cancelada" };
+// Lo que ve todo el personal en el plano (sin teléfono ni nota)
+export interface PlanReservation {
+    id: string; tableKeys: string[]; tableLabels: string[]; startAt: string; endAt: string; durationMin: number;
+    date: string; time: string; guests: number; name: string; status: ReservationStatus; seatedAt: string | null;
+    noShowAlertAt: string; special: { title: string } | null; sessionId?: string | null;
+}
+export interface SpecialItem {
+    key: string; menuItemId: string | null; name: string; station: "cocina" | "barra"; drink: boolean; allergens: string[];
+    perPerson: boolean; qty: number; extraCents: number; note: string;
+}
+export interface SpecialMenu { title: string; pricePerPersonCents: number; steps: { key: string; name: string; items: SpecialItem[] }[] }
+// Completa: solo Caja y el dueño (agenda)
+export interface FullReservation extends Omit<PlanReservation, "special"> {
+    phone: string; note: string; createdBy: string; updatedBy: string | null; closedBy: { name: string; at: string } | null;
+    special: SpecialMenu | null;
+}
+export interface ReservationSettings { durationMin: number; specialDurationMin: number; noShowAlertMin: number; keepDays: number }
+// Menú especial de la mesa sentada (para sumar extras)
+export interface TableSpecial {
+    id: string; name: string; guests: number;
+    special: { title: string; pricePerPersonCents: number; items: { key: string; name: string; stepName: string; extraCents: number; drink: boolean; perPerson: boolean; allergens: string[] }[] } | null;
+}
+// Próxima reserva confirmada de una mesa (la más cercana)
+export function nextReservation(list: PlanReservation[] | undefined, tableKey: string) {
+    return (list || []).filter((r) => r.status === "confirmada" && r.tableKeys.includes(tableKey))
+        .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime())[0];
+}
+export const minutesUntil = (iso: string, now: number) => Math.round((new Date(iso).getTime() - now) / 60000);
+export const durationText = (min: number) => {
+    const m = Math.max(0, Math.round(min));
+    return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+};
 
 // Estado de una mesa (mismo criterio en sala y en caja): pinta el plano
 export type TableState = "libre" | "ocupada" | "cuenta" | "parcial" | "pagada";
@@ -211,7 +265,8 @@ export interface OrderLine {
     priceChanges?: { fromCents: number; toCents: number; reason: string; at: string; by: string }[];
     moves?: { qty: number; toTableLabel: string; at: string; by: string }[];
     movedFrom?: { tableLabel: string } | null;
-    kitchen?: { status: "nuevo" | "preparando" | "listo"; at: string } | null; // estado en cocina / barra
+    kitchen?: { status: "nuevo" | "preparando" | "listo" | "sin_stock"; at: string } | null; // estado en cocina / barra (sin_stock = no hay)
+    special?: "menu" | "extra" | null; // menú especial de una reserva: solo Caja o el dueño lo quitan
 }
 // Unidades que siguen en pie (lo que se cobra y se sirve)
 export const activeQty = (l: OrderLine) => (l.voided ? 0 : l.qty - (l.voidedQty || 0));
@@ -258,15 +313,33 @@ export interface DraftLine {
     uid: string; itemId: string; qty: number; options: { groupKey: string; optionKeys: string[] }[]; note: string;
     hold?: boolean; // en espera hasta "marchar"
     set?: { instanceKey: string; setId: string; stepKey: string }; // plato dentro de un menú por pasos
+    // Extra del menú especial de la reserva sentada (itemId = id de la reserva). Precio y nombre solo para mostrar
+    res?: { itemKey: string; name: string; unitCents: number };
 }
 
 export const nameIn = (t: I18n, langs: string[]) =>
     [...langs, "es", "en", "de", "it", "fr"].map((l) => t[l as keyof I18n]).find(Boolean) ?? "—";
 export const money = (cents: number, currency: string) =>
     new Intl.NumberFormat("es-ES", { style: "currency", currency }).format(cents / 100);
+// Las horas se muestran SIEMPRE en la zona del local (no la del equipo): un
+// celular configurado en otro país ve la hora de Suiza si el local es de Suiza.
+let branchTz: string | undefined;
+export function setBranchTimezone(tz: string | undefined) {
+    try {
+        if (tz) new Intl.DateTimeFormat("es-ES", { timeZone: tz }).format(0); // zona válida
+        branchTz = tz || undefined;
+    } catch { branchTz = undefined; }
+}
+export const getBranchTimezone = () => branchTz;
 export const hhmm = (iso: string) => {
     const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? "—" : new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit" }).format(d);
+    return Number.isNaN(d.getTime()) ? "—" : new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: branchTz }).format(d);
+};
+// Fecha de hoy (AAAA-MM-DD) en una zona horaria
+export const todayIn = (tz?: string) => {
+    const p = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+    const g = (t: string) => p.find((x) => x.type === t)?.value ?? "";
+    return `${g("year")}-${g("month")}-${g("day")}`;
 };
 // Id de operación (el back lo usa para no guardar dos veces lo mismo)
 export const opId = () => crypto.randomUUID();
@@ -305,6 +378,7 @@ export function draftTotal(draft: DraftLine[], menu: DeviceMenu) {
     let total = 0;
     const seen = new Set<string>();
     for (const d of draft) {
+        if (d.res) { total += d.res.unitCents * d.qty; continue; }
         const it = items.get(d.itemId);
         if (it) total += draftUnitCents(it, d.options, !!d.set) * d.qty;
         if (d.set && !seen.has(d.set.instanceKey)) {

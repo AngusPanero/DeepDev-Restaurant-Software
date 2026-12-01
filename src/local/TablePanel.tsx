@@ -7,7 +7,7 @@ import { ReceiptView } from "./ReceiptView";
 import { PinModal } from "./PinModal";
 import { PriceForm } from "../encargado/PriceForm";
 import { SignerField, signerBody, signerReady, type SignerValue } from "../encargado/SignerField";
-import { DeviceError, PAY_LABELS, TABLE_STATES, VOID_REASONS, activeQty, hhmm, messageFor, money, opId, signedFetch, tableState, type DeviceMenu, type DraftLine, type Order, type OrderLine, type Receipt, type Signer, type TableSession } from "./deviceApi";
+import { DeviceError, PAY_LABELS, TABLE_STATES, VOID_REASONS, activeQty, durationText, hhmm, messageFor, minutesUntil, money, nextReservation, opId, signedFetch, tableState, type DeviceMenu, type DraftLine, type Order, type OrderLine, type PlanReservation, type Receipt, type Signer, type TableSession, type TableSpecial } from "./deviceApi";
 import type { PickedTable } from "./FloorView";
 import "./tablePanel.css";
 
@@ -15,6 +15,11 @@ import "./tablePanel.css";
 // Una mesa: abrirla, sumar comandas (con vista previa), ver la cuenta, anular,
 // cobrar y cerrar. Se refresca cada 8 s: cualquier camarero puede sumar a la
 // misma mesa desde otro equipo.
+//
+// Reservas: no impiden abrir. Si hay una en la próxima hora, se avisa hasta
+// cuándo hay que liberar la mesa. "Sentar reserva" abre la mesa con sus
+// comensales y, si tiene menú especial, lo carga (el camarero solo suma).
+// "No vino" lo marcan Caja o el dueño, con su clave.
 // ─────────────────────────────────────────────────────────────────────────────
 type Tab = "agregar" | "cuenta" | "cobrar";
 const REFRESH_MS = 8000;
@@ -23,7 +28,7 @@ const REFRESH_MS = 8000;
 export interface DeskInfo { signers: Signer[]; currentId: string; canEditPrice: boolean }
 type Sheet = { kind: "move"; preselect: MovePreselect } | { kind: "price"; orderId: string; line: OrderLine } | null;
 
-export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onClose, onError, desk, prefKey, split, savedDraft, onKeepSaved, onDiscardSaved }: {
+export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onClose, onError, desk, prefKey, split, savedDraft, onKeepSaved, onDiscardSaved, reservations, skewMs = 0 }: {
     keys: CryptoKeyPair; table: PickedTable; menu: DeviceMenu | null; draft: DraftLine[]; setDraft: (d: DraftLine[]) => void;
     onChanged: () => void; onClose: () => void; onError: (e: unknown) => void; desk?: DeskInfo;
     prefKey?: string; // id del empleado (preferencias visuales en este equipo)
@@ -31,6 +36,7 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     split?: (add: ReactNode, detail: ReactNode) => ReactNode;
     // Vista previa que quedó guardada en el equipo sin enviar (hasta 5 min): conservar o borrar
     savedDraft?: SavedDraft | null; onKeepSaved?: () => void; onDiscardSaved?: () => void;
+    reservations?: PlanReservation[]; skewMs?: number; // reservas del plano (y diferencia con el reloj del servidor)
 }) {
     const [session, setSession] = useState<TableSession | null>(null);
     const [orders, setOrders] = useState<Order[]>([]);
@@ -44,14 +50,17 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     const [sheet, setSheet] = useState<Sheet>(null);
     const [receipt, setReceipt] = useState<{ data: Receipt; printed: boolean } | null>(null);
     const [sendSigner, setSendSigner] = useState<SignerValue>({ employeeId: desk?.currentId ?? "", pin: "" });
+    const [tableSpecial, setTableSpecial] = useState<TableSpecial | null>(null);
+    const [noShow, setNoShow] = useState<PlanReservation | null>(null); // modal de clave para "No vino"
     const currency = menu?.currency ?? "EUR";
     const tk = encodeURIComponent(table.key);
 
     const load = useCallback(async () => {
         try {
-            const d = await signedFetch<{ session: TableSession | null; orders: Order[] }>(keys, "GET", `/device/tables/${tk}`);
+            const d = await signedFetch<{ session: TableSession | null; orders: Order[]; reservation?: TableSpecial | null }>(keys, "GET", `/device/tables/${tk}`);
             setSession(d.session);
             setOrders(d.orders || []);
+            setTableSpecial(d.reservation ?? null);
             setLoaded(true);
         } catch (e) {
             onError(e);
@@ -60,7 +69,7 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     }, [keys, tk, onError, loaded]);
 
     useEffect(() => {
-        setLoaded(false); setSession(null); setOrders([]); setError(null); setOk(null);
+        setLoaded(false); setSession(null); setOrders([]); setError(null); setOk(null); setTableSpecial(null);
         setGuests(table.seats || 2);
     }, [table.key, table.seats]);
     useEffect(() => { load(); }, [table.key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -88,9 +97,29 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     };
 
     const open = () => act(async () => {
-        await signedFetch(keys, "POST", `/device/tables/${tk}/open`, { guests });
+        const d = await signedFetch<{ upcoming?: { startAt: string; name: string; guests: number; special: string | null } | null }>(keys, "POST", `/device/tables/${tk}/open`, { guests });
         setTab("agregar");
+        // Reserva en la próxima hora: se abre igual, pero queda dicho hasta cuándo
+        if (d.upcoming) setOk(`Mesa abierta. Hay una reserva a las ${hhmm(d.upcoming.startAt)} (${d.upcoming.name}, ${d.upcoming.guests} pers.${d.upcoming.special ? ` · Evento` : ""}): liberala antes de esa hora.`);
     });
+    // Reservas de esta mesa
+    const now = Date.now() + skewMs;
+    const upcoming = nextReservation(reservations, table.key);
+    const upMins = upcoming ? minutesUntil(upcoming.startAt, now) : null;
+    const upLate = !!upcoming && now >= new Date(upcoming.noShowAlertAt).getTime();
+    const canSeat = !!upcoming && now >= new Date(upcoming.startAt).getTime() - 3 * 3600_000 && now <= new Date(upcoming.endAt).getTime();
+    const seatedRes = session?.reservationId ? reservations?.find((r) => r.id === session.reservationId) : undefined;
+    const seat = (r: PlanReservation) => act(async () => {
+        await signedFetch(keys, "POST", `/device/reservations/${encodeURIComponent(r.id)}/seat`, { tableKey: table.key });
+        setTab(r.special ? "cuenta" : "agregar");
+    }, r.special ? `Reserva de ${r.name} sentada: el menú especial ya está en la cuenta (bebidas en marcha, el resto en espera).` : `Reserva de ${r.name} sentada.`);
+    const markNoShow = async (pin: string) => {
+        if (!noShow) return;
+        await signedFetch(keys, "POST", `/device/reservations/${encodeURIComponent(noShow.id)}/no-show`, { pin });
+        setOk(`Reserva de ${noShow.name} marcada como “no vino”. La mesa queda libre de esa reserva.`);
+        setNoShow(null);
+        onChanged();
+    };
     // Un id por envío: si se corta la wifi y se reintenta, la comanda no se duplica
     const [sendOp, setSendOp] = useState(opId);
     // Recibo impreso y nada pagado: antes de sumar se pregunta (el back también lo exige)
@@ -114,6 +143,7 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
                 lines: draft.map((d) => ({
                     itemId: d.itemId, qty: d.qty, options: d.options,
                     ...(d.note ? { note: d.note } : {}), ...(d.hold ? { hold: true } : {}), ...(d.set ? { set: d.set } : {}),
+                    ...(d.res ? { res: { itemKey: d.res.itemKey } } : {}),
                 })),
             });
             setDraft([]);
@@ -209,7 +239,32 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
                     : `Libre · ${table.seats} lugares`}
             </p>
             {releaseAt && !draft.length && <p className="lc-meta lc-tp-idle">Sin nada cargado: se libera sola a las {hhmm(releaseAt.toISOString())}.</p>}
+            {(seatedRes?.special || tableSpecial?.special) && (
+                <p className="lc-tp-event">Evento · {seatedRes?.special?.title ?? tableSpecial?.special?.title} · reserva de {seatedRes?.name ?? tableSpecial?.name}</p>
+            )}
         </header>
+    );
+    // Aviso de reserva (mesa libre o abierta con otra gente)
+    const resNotice = upcoming && upcoming.id !== session?.reservationId && (
+        <div className={`lc-tp-res ${upLate ? "lc-tp-res--late" : ""} ${upcoming.special ? "lc-tp-res--event" : ""}`} role="status">
+            <p className="lc-tp-res-text">
+                {upcoming.special ? "Evento · " : ""}Reserva de {upcoming.name} a las {upcoming.time} · {upcoming.guests} pers.
+                {upcoming.tableLabels.length > 1 ? ` · mesas ${upcoming.tableLabels.join(", ")}` : ""}
+            </p>
+            <p className="lc-tp-res-sub">
+                {upLate
+                    ? `No llegó: pasaron ${durationText(-(upMins ?? 0))} de la hora.`
+                    : session
+                        ? (upMins ?? 0) <= 60 ? `Tenés que liberar la mesa antes de las ${upcoming.time}: faltan ${durationText(upMins ?? 0)}.` : `Falta ${durationText(upMins ?? 0)}.`
+                        : (upMins ?? 0) <= 60 ? `Si la abrís para otra gente, tiene que quedar libre antes de las ${upcoming.time} (faltan ${durationText(upMins ?? 0)}).` : `Falta ${durationText(upMins ?? 0)}: se puede usar hasta entonces.`}
+            </p>
+            {(canSeat && !session) || (desk && upLate) ? (
+                <div className="lc-tp-res-actions">
+                    {canSeat && !session && <button type="button" className="lc-line lc-line--main" disabled={busy} onClick={() => seat(upcoming)}>Sentar reserva</button>}
+                    {desk && upLate && <button type="button" className="lc-line lc-line--danger" onClick={() => setNoShow(upcoming)}>No vino</button>}
+                </div>
+            ) : null}
+        </div>
     );
     const savedUnits = savedDraft ? savedDraft.lines.reduce((n, l) => n + l.qty, 0) : 0;
     const savedAgo = savedDraft ? Math.max(0, Math.round((Date.now() - savedDraft.savedAt) / 60000)) : 0;
@@ -227,6 +282,7 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
                     </div>
                 </div>
             )}
+            {resNotice}
             {error && <p className="lc-notice" role="alert">{error}</p>}
             {ok && <p className="lc-tp-ok" role="status">{ok}</p>}
         </>
@@ -270,7 +326,8 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
         </>
     );
     const composer = session && (menu
-        ? <OrderComposer menu={menu} draft={draft} setDraft={setDraft} sending={busy} onSend={() => send()} prefKey={prefKey} quick={!!desk}
+        ? <OrderComposer key={tableSpecial?.id ?? "carta"} menu={menu} draft={draft} setDraft={setDraft} sending={busy} onSend={() => send()} prefKey={prefKey} quick={!!desk}
+            special={tableSpecial?.special ?? null} reservationId={tableSpecial?.id}
             footExtra={(askPending || desk) ? <>
                 {askPending && (
                     <div className="lc-tp-pending" role="alertdialog" aria-label="Recibo pendiente de pago">
@@ -318,7 +375,7 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
                 <article key={o.id} className="lc-tp-order">
                     <div className="lc-tp-order-bar">
                         <p className="lc-tp-order-head">Comanda {i + 1} · {hhmm(o.sentAt)} · {o.sentBy}{o.movedFrom ? ` · vino de mesa ${o.movedFrom.tableLabel}` : ""}</p>
-                        {o.lines.some((l) => activeQty(l) > 0) && (
+                        {o.lines.some((l) => activeQty(l) > 0) && !o.lines.some((l) => l.special) && (
                             <button type="button" className="lc-tp-act" onClick={() => setSheet({ kind: "move", preselect: { kind: "order", orderId: o.id } })}>Mover comanda</button>
                         )}
                     </div>
@@ -327,6 +384,7 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
                             onServed={(v) => markServed([l.id], v)} onFire={() => fire([l.id], l.name)}
                             onMove={() => setSheet({ kind: "move", preselect: { kind: "line", orderId: o.id, lineId: l.id } })}
                             onPrice={desk?.canEditPrice ? () => setSheet({ kind: "price", orderId: o.id, line: l }) : undefined}
+                            canRemoveSpecial={!!desk}
                             onDone={() => { onChanged(); load(); }} onError={onError} />)}
                     </ul>
                 </article>
@@ -370,6 +428,10 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
             {closing && session && (
                 <PinModal title={`Cerrar mesa ${table.label}`} detail={`Total cobrado ${money(session.paidCents, currency)}`} confirmLabel="Cerrar mesa"
                     onConfirm={close} onClose={() => setClosing(false)} />
+            )}
+            {noShow && (
+                <PinModal title={`No vino · ${noShow.name}`} detail={`Reserva de las ${noShow.time} · mesa ${noShow.tableLabels.join(", ")}`} confirmLabel="Marcar no vino"
+                    onConfirm={markNoShow} onClose={() => setNoShow(null)} />
             )}
             {receipt && <ReceiptView receipt={receipt.data} printed={receipt.printed} onClose={() => setReceipt(null)} />}
             {sheet?.kind === "price" && (
@@ -436,11 +498,12 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
 
 // Línea ya enviada: casilla de "salió", marchar y anulación (toda o por unidades,
 // con motivo de una lista; "Solicitud del cliente" por defecto)
-function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone, onError, onMove, onPrice, service = true }: {
+function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone, onError, onMove, onPrice, service = true, canRemoveSpecial = false }: {
     keys: CryptoKeyPair; tk: string; orderId: string; line: Order["lines"][number]; currency: string;
     onServed: (served: boolean) => void; onFire: () => void; onDone: () => void; onError: (e: unknown) => void;
     onMove: () => void; onPrice?: () => void;
     service?: boolean; // false en la caja: solo la cuenta (sin servido ni marchar)
+    canRemoveSpecial?: boolean; // menú especial de una reserva: solo Caja o el dueño lo quitan
 }) {
     const remaining = activeQty(line);
     const [voiding, setVoiding] = useState(false);
@@ -450,10 +513,15 @@ function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone,
     const [pin, setPin] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const isSet = line.kind === "set";
-    const inSet = !!line.set && !isSet;
+    const special = !!line.special;
+    // El cubierto del menú especial se quita por persona (no entero como un menú de la carta)
+    const isSet = line.kind === "set" && !special;
+    const inSet = !!line.set && line.kind !== "set";
+    const coverLine = line.kind === "set" && special;
 
-    const openForm = () => { setVoiding(!voiding); setQty(remaining); setReasonCode("cliente"); setNote(""); setError(null); };
+    // Cocina avisó que no hay: el motivo ya viene en "Producto agotado"
+    const noStock = line.kitchen?.status === "sin_stock" && !line.voided && remaining > 0;
+    const openForm = () => { setVoiding(!voiding); setQty(remaining); setReasonCode(noStock ? "agotado" : "cliente"); setNote(""); setError(null); };
     const submit = async () => {
         setError(null);
         if (reasonCode === "otro" && note.trim().length < 3) return setError("Escribí el detalle del motivo.");
@@ -485,9 +553,9 @@ function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone,
     const priceCents = inSet ? line.unitCents : line.unitCents * shownQty;
 
     return (
-        <li className={`lc-tp-line ${line.voided ? "lc-tp-line--void" : ""} ${isSet ? "lc-tp-line--set" : ""} ${inSet ? "lc-tp-line--insub" : ""} ${line.served ? "lc-tp-line--served" : ""}`}>
+        <li className={`lc-tp-line ${noStock ? "lc-tp-line--nostock" : ""} ${line.voided ? "lc-tp-line--void" : ""} ${isSet ? "lc-tp-line--set" : ""} ${inSet ? "lc-tp-line--insub" : ""} ${line.served ? "lc-tp-line--served" : ""}`}>
             <div className="lc-tp-line-row">
-                {isSet || line.voided || !service
+                {isSet || coverLine || line.voided || !service
                     ? <span className="lc-tp-line-qty">{isSet ? "Menú" : `${line.voided ? line.qty : shownQty}×`}</span>
                     : line.held
                         ? <button type="button" className="lc-tp-fire" onClick={onFire} aria-label={`Marchar ${line.name}`}>Marchar</button>
@@ -499,6 +567,7 @@ function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone,
                     <p className="lc-tp-line-name">
                         {line.set?.stepName && !isSet && <span className="lc-tp-step">{line.set.stepName} · </span>}
                         {line.name}
+                        {noStock && <span className="lc-tp-nostock"> · no hay en cocina</span>}
                         {service && line.held && !line.voided && <span className="lc-tp-held"> · en espera</span>}
                         {service && !line.held && !line.voided && !line.served && line.kitchen?.status === "listo" && <span className="lc-tp-ready"> · listo en cocina</span>}
                         {service && !line.held && !line.voided && !line.served && line.kitchen?.status === "preparando" && <span className="lc-tp-held"> · preparando</span>}
@@ -518,14 +587,16 @@ function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone,
                     {line.movedFrom && <p className="lc-tp-line-sub">Vino de mesa {line.movedFrom.tableLabel}</p>}
                     {!line.voided && remaining > 0 && (!inSet || onPrice) && (
                         <p className="lc-tp-line-acts">
-                            {(!inSet || isSet) && <button type="button" className="lc-tp-act" onClick={onMove}>{isSet ? "Mover menú" : "Mover"}</button>}
+                            {(!inSet || isSet) && !special && <button type="button" className="lc-tp-act" onClick={onMove}>{isSet ? "Mover menú" : "Mover"}</button>}
                             {onPrice && <button type="button" className="lc-tp-act" onClick={onPrice}>Precio</button>}
                         </p>
                     )}
                 </div>
                 <span className="lc-tp-line-price">{inSet ? (priceCents ? `+${money(priceCents, currency)}` : "") : money(priceCents, currency)}</span>
-                {!line.voided
-                    ? <button type="button" className="lc-tp-void" onClick={openForm}>{voiding ? "Cerrar" : isSet ? "Anular menú" : inSet ? "Quitar" : "Anular"}</button>
+                {special && !canRemoveSpecial
+                    ? <span className="lc-tp-line-lock" title="El menú especial solo lo quita Caja o el dueño">Solo caja</span>
+                    : !line.voided
+                    ? <button type="button" className="lc-tp-void" onClick={openForm}>{voiding ? "Cerrar" : isSet ? "Anular menú" : inSet ? "Quitar" : coverLine ? "Quitar cubierto" : "Anular"}</button>
                     : <span />}
             </div>
             {voiding && (

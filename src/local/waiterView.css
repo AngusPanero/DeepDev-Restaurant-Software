@@ -46,3 +46,12 @@
 .lc-wv-sound { grid-column: 1 / -1; display: flex; justify-content: flex-end; margin-bottom: -8px; }
 .lc-wv-sound--ask .lc-tp-act { color: var(--lc-accent); text-decoration-color: var(--lc-accent); font-weight: 600; font-size: 14px; }
 .lc-root [data-needs-tap] { color: var(--lc-accent); text-decoration-color: var(--lc-accent); font-weight: 600; }
+
+/* Aviso de reserva: liberar la mesa (mismo lugar que "listo para servir") */
+.lc-ready--res { border-left-color: var(--st-res, var(--lc-accent)); }
+.lc-ready--res .lc-ready-title { color: var(--st-res, var(--lc-accent)); }
+.lc-ready--res .lc-ready-table { color: var(--st-res, var(--lc-accent)); }
+
+/* "No hay en cocina": más urgente que "listo", en coral */
+.lc-ready--out { border-left-color: var(--st-parcial, #F2795A); }
+.lc-ready--out .lc-ready-title, .lc-ready--out .lc-ready-mark, .lc-ready--out .lc-ready-table { color: var(--st-parcial, #F2795A); }

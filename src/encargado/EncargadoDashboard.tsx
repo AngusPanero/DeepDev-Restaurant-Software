@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { FloorView, type PickedTable, type RecentOrder } from "../local/FloorView";
+import { FloorView, freeSoonAlerts, type FloorData, type PickedTable } from "../local/FloorView";
+import { Reservations, type DayList, type ReservationsApi, type ResMenuItem, type ResTable } from "./Reservations";
 import { TablePanel, type DeskInfo } from "../local/TablePanel";
 import { useDrafts } from "../local/useDrafts";
 import { playChime, useSound } from "../local/chime";
 import {
-    PAY_LABELS, TABLE_STATES, isFatal, money, signedFetch, tableState,
-    type Current, type DeviceMenu, type DraftLine, type PlanFloor, type Signer, type TableSession, type TableState,
+    PAY_LABELS, TABLE_STATES, getBranchTimezone, isFatal, messageFor, money, nameIn, signedFetch, tableState,
+    type Current, type DeviceMenu, type DraftLine, type FullReservation, type Signer, type TableSession, type TableState,
 } from "../local/deviceApi";
 import "./encargadoDashboard.css";
 
@@ -21,6 +22,8 @@ import "./encargadoDashboard.css";
 // Lo abre la persona de caja con su clave. Con la pantalla abierta, cualquier
 // camarero puede cargar o mover firmando con SU clave; los precios solo se
 // cambian con la clave de caja. Al cambiar de turno: "Cambiar de turno".
+// "Reservas" abre la agenda (alta, edición, cancelar, no vino) con la clave de
+// quien está en la caja; a los 15 min de una reserva con la mesa ocupada, suena.
 // ─────────────────────────────────────────────────────────────────────────────
 const MENU_REFRESH_MS = 5 * 60 * 1000;
 const PRICE_ROLES = ["caja", "admin"];
@@ -89,7 +92,10 @@ export function EncargadoDashboard({ keys, current, signers, onError }: {
     const [menu, setMenu] = useState<DeviceMenu | null>(null);
     const { drafts, setDraft: setDraftFor, saved, keepSaved, discardSaved } = useDrafts(current.name);
     const [refreshToken, setRefreshToken] = useState(0);
-    const [plan, setPlan] = useState<{ floors: PlanFloor[]; sessions: TableSession[]; currency: string } | null>(null);
+    const [plan, setPlan] = useState<FloorData | null>(null);
+    const [showRes, setShowRes] = useState(false);
+    const warned = useRef<Set<string>>(new Set());
+    const [freeSoon, setFreeSoon] = useState<ReturnType<typeof freeSoonAlerts>>([]);
     const wide3 = useMedia(WIDE3);
 
     // Divisores
@@ -107,8 +113,14 @@ export function EncargadoDashboard({ keys, current, signers, onError }: {
     const seen = useRef<Set<string> | null>(null);
     const [arrived, setArrived] = useState<string[]>([]);
     const arrivedTimer = useRef<number | undefined>(undefined);
-    const onData = useCallback((d: { floors: PlanFloor[]; sessions: TableSession[]; currency: string; recentOrders?: RecentOrder[] }) => {
+    const onData = useCallback((d: FloorData) => {
         setPlan(d);
+        // Mesa ocupada y reserva en 15 min: suena una vez por reserva
+        const soon = freeSoonAlerts(d);
+        const newSoon = soon.filter((a) => !warned.current.has(a.reservationId));
+        newSoon.forEach((a) => warned.current.add(a.reservationId));
+        if (newSoon.length && soundOn.current) playChime("caja");
+        setFreeSoon(soon);
         const list = d.recentOrders ?? [];
         if (!seen.current) { seen.current = new Set(list.map((o) => o.id)); return; } // primera carga: no suena
         const fresh = list.filter((o) => !seen.current!.has(o.id));
@@ -128,6 +140,23 @@ export function EncargadoDashboard({ keys, current, signers, onError }: {
         const id = window.setInterval(load, MENU_REFRESH_MS);
         return () => { alive = false; window.clearInterval(id); };
     }, [keys, fatal]);
+
+    // Agenda de reservas: con la clave de quien está en la caja
+    const resApi: ReservationsApi = useMemo(() => ({
+        list: (date) => signedFetch<DayList>(keys, "GET", `/device/reservations?date=${encodeURIComponent(date)}`),
+        save: (id, body, pin) => signedFetch<{ reservation: FullReservation; overSeats?: boolean }>(keys, "POST",
+            id ? `/device/reservations/${encodeURIComponent(id)}` : "/device/reservations", { ...body, pin }),
+        close: async (id, action, pin) => { await signedFetch(keys, "POST", `/device/reservations/${encodeURIComponent(id)}/${action}`, { pin }); },
+    }), [keys]);
+    const resTables: ResTable[] = useMemo(() => (plan?.floors ?? []).flatMap((f) => f.tables.map((t) => ({ key: t.key, label: t.label, seats: t.seats, floor: f.name }))), [plan?.floors]);
+    const resMenu = useMemo(() => menu ? {
+        currency: menu.currency,
+        items: menu.items.map((i): ResMenuItem => ({
+            id: i.id, name: nameIn(i.names, menu.languages), priceCents: i.priceCents, course: i.course,
+            station: i.station ?? "cocina", allergens: i.allergens,
+            category: nameIn(menu.categories.find((c) => c.id === i.categoryId)?.names ?? {}, menu.languages),
+        })),
+    } : null, [menu]);
 
     const desk: DeskInfo = useMemo(() => ({
         signers: signers.length ? signers : [{ id: current.id, name: current.name, role: current.role }],
@@ -189,7 +218,8 @@ export function EncargadoDashboard({ keys, current, signers, onError }: {
     const panel = (split?: (add: ReactNode, detail: ReactNode) => ReactNode) => table && (
         <TablePanel keys={keys} table={table} menu={menu} draft={draft} setDraft={setDraft} desk={desk} prefKey={current.id} split={split}
             savedDraft={saved[table.key] ?? null} onKeepSaved={() => keepSaved(table.key)} onDiscardSaved={() => discardSaved(table.key)}
-            onChanged={() => setRefreshToken((n) => n + 1)} onClose={() => setTable(null)} onError={fatal} />
+            onChanged={() => setRefreshToken((n) => n + 1)} onClose={() => setTable(null)} onError={fatal}
+            reservations={plan?.reservations} skewMs={plan?.skewMs} />
     );
 
     // Divisores (handlers)
@@ -225,12 +255,24 @@ export function EncargadoDashboard({ keys, current, signers, onError }: {
                 </dl>
                 <div className="lc-ed-bar-actions">
                     <p className="lc-ed-arrived" role="status" aria-live="polite">{arrived.length ? `Nueva comanda · Mesa ${arrived.join(", ")}` : ""}</p>
+                    <button type="button" className={`lc-line ${showRes ? "lc-line--main" : ""}`} aria-pressed={showRes} onClick={() => setShowRes((v) => !v)}>{showRes ? "Volver a las mesas" : "Reservas"}</button>
                     <button type="button" className="lc-tp-act" aria-pressed={sound.on && sound.ready} data-needs-tap={sound.needsTap || undefined} onClick={sound.toggle}>{sound.label}</button>
                     {table && <button type="button" className="lc-line" onClick={() => setTable(null)}>Ver resumen</button>}
                 </div>
             </header>
 
-            {wide3 ? (
+            {freeSoon.length > 0 && (
+                <p className="lc-ed-freesoon" role="alert">
+                    Liberar pronto: {freeSoon.map((a) => `Mesa ${a.tableLabel} (reserva ${a.time} · ${a.name})`).join(" · ")}
+                </p>
+            )}
+            {showRes ? (
+                <div className="lc-ed-res">
+                    {/* El plano sigue cargándose (oculto) para avisos y reservas del día */}
+                    <div hidden>{floor}</div>
+                    <Reservations api={resApi} tables={resTables} menu={resMenu} errorText={messageFor} onFatal={fatal} timezone={getBranchTimezone()} />
+                </div>
+            ) : wide3 ? (
                 <div ref={bodyRef} className={`lc-ed-body lc-ed-body--3 ${drag ? "lc-ed-body--drag" : ""}`}
                     style={{ "--ed-a": `${s3[0]}%`, "--ed-b": `${s3[1]}%` } as CSSProperties}>
                     {floor}

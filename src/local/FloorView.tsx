@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { PAY_LABELS, TABLE_STATES, money, signedFetch, tableState, type PlanFloor, type PlanTable, type Shape, type TableSession, type TableState } from "./deviceApi";
+import { PAY_LABELS, TABLE_STATES, durationText, minutesUntil, money, nextReservation, signedFetch, tableState, type PlanFloor, type PlanReservation, type PlanTable, type Shape, type TableSession, type TableState } from "./deviceApi";
 import "./floorView.css";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -8,6 +8,12 @@ import "./floorView.css";
 // Se refresca cada 10 s para ver lo que hacen los otros camareros.
 // Vista (vertical / horizontal / lista) se recuerda en el equipo; la planta,
 // por empleado. Son solo preferencias visuales.
+//
+// Reservas (desde 3 h antes): aro fino alrededor de la mesa y la hora; en la
+// última hora el aro se marca y, si la mesa está ocupada, se ve hasta cuándo
+// hay que liberarla. Pasados los minutos de tolerancia sin que lleguen, el aro
+// pasa a punteado ("no llegó"). Menú especial = doble aro y "Evento", para
+// todos y también mientras la mesa está sentada.
 // ─────────────────────────────────────────────────────────────────────────────
 const SIZES: Record<Shape, [number, number]> = { square: [2, 2], rect2: [4, 2], rect3: [6, 2], round: [2, 2], single: [1, 1], bar: [1, 1] };
 const sizeOf = (t: PlanTable) => (t.rot === 90 ? { w: SIZES[t.shape][1], h: SIZES[t.shape][0] } : { w: SIZES[t.shape][0], h: SIZES[t.shape][1] });
@@ -65,11 +71,25 @@ const byLabel = (a: PlanTable, b: PlanTable) => a.label.localeCompare(b.label, "
 
 export interface PickedTable { key: string; label: string; seats: number }
 export interface RecentOrder { id: string; at: string; tableLabel: string; mine: boolean }
+export interface FloorData { floors: PlanFloor[]; sessions: TableSession[]; currency: string; recentOrders?: RecentOrder[]; reservations?: PlanReservation[]; skewMs?: number }
+const SOON_MIN = 60;
+// Mesas ocupadas con una reserva confirmada en los próximos 15 min (aviso con sonido)
+export function freeSoonAlerts(d: FloorData, minutes = 15) {
+    const now = Date.now() + (d.skewMs ?? 0);
+    const out: { reservationId: string; tableKey: string; tableLabel: string; time: string; name: string; openedById: string | null }[] = [];
+    for (const s of d.sessions) {
+        const r = nextReservation(d.reservations, s.tableKey);
+        if (!r || r.id === s.reservationId) continue;
+        const m = minutesUntil(r.startAt, now);
+        if (m <= minutes && m >= -5) out.push({ reservationId: r.id, tableKey: s.tableKey, tableLabel: s.tableLabel, time: r.time, name: r.name, openedById: s.openedById ?? null });
+    }
+    return out;
+}
 
 export function FloorView({ keys, employeeId, selectedKey, refreshToken, onPick, onError, onData, defaultView = "vertical", pendingKeys }: {
     keys: CryptoKeyPair; employeeId: string; selectedKey: string | null; refreshToken: number;
     onPick: (t: PickedTable) => void; onError: (e: unknown) => void;
-    onData?: (d: { floors: PlanFloor[]; sessions: TableSession[]; currency: string; recentOrders?: RecentOrder[] }) => void; // la caja arma su resumen y el aviso de comandas con esto
+    onData?: (d: FloorData) => void; // la caja arma su resumen y los avisos (comandas, reservas) con esto
     defaultView?: PlanView; // si el equipo todavía no eligió una vista (la caja arranca en horizontal)
     pendingKeys?: Set<string>; // mesas con comanda armada y sin enviar en este equipo
 }) {
@@ -78,15 +98,23 @@ export function FloorView({ keys, employeeId, selectedKey, refreshToken, onPick,
     const [currency, setCurrency] = useState("EUR");
     const [floorKey, setFloorKey] = useState("");
     const [view, setView] = useState<PlanView>(() => readView(defaultView));
+    const [reservations, setReservations] = useState<PlanReservation[]>([]);
+    const [skew, setSkew] = useState(0); // reloj del servidor − reloj del equipo
+    const [, setTick] = useState(0);
+    useEffect(() => { const id = window.setInterval(() => setTick((n) => n + 1), 30_000); return () => window.clearInterval(id); }, []);
 
     const load = useCallback(async (first: boolean) => {
         try {
-            const d = await signedFetch<{ floors: PlanFloor[]; sessions: TableSession[]; currency: string; recentOrders?: RecentOrder[] }>(keys, "GET", "/device/tables");
+            const d = await signedFetch<{ floors: PlanFloor[]; sessions: TableSession[]; currency: string; recentOrders?: RecentOrder[]; reservations?: PlanReservation[]; now?: string }>(keys, "GET", "/device/tables");
             const list = Array.isArray(d.floors) ? d.floors : [];
+            const res = Array.isArray(d.reservations) ? d.reservations : [];
+            const sk = d.now ? new Date(d.now).getTime() - Date.now() : 0;
             setFloors(list);
             setSessions(Array.isArray(d.sessions) ? d.sessions : []);
             setCurrency(d.currency || "EUR");
-            onData?.({ floors: list, sessions: Array.isArray(d.sessions) ? d.sessions : [], currency: d.currency || "EUR", recentOrders: Array.isArray(d.recentOrders) ? d.recentOrders : [] });
+            setReservations(res);
+            setSkew(Number.isFinite(sk) ? sk : 0);
+            onData?.({ floors: list, sessions: Array.isArray(d.sessions) ? d.sessions : [], currency: d.currency || "EUR", recentOrders: Array.isArray(d.recentOrders) ? d.recentOrders : [], reservations: res, skewMs: Number.isFinite(sk) ? sk : 0 });
             if (first) {
                 const saved = readFloor(employeeId);
                 setFloorKey(list.some((f) => f.key === saved) ? saved : list[0]?.key ?? "");
@@ -118,7 +146,27 @@ export function FloorView({ keys, employeeId, selectedKey, refreshToken, onPick,
     const byTable = new Map(sessions.map((s) => [s.tableKey, s]));
     const openHere = floor.tables.filter((t) => byTable.has(t.key)).length;
     const stateOf = (t: PlanTable): TableState => tableState(byTable.get(t.key));
-    const statusText = (t: PlanTable) => {
+    // Reservas de cada mesa: la próxima confirmada y la sentada (menú especial)
+    const now = Date.now() + skew;
+    const resOf = (t: PlanTable) => {
+        const s = byTable.get(t.key);
+        const seated = s?.reservationId ? reservations.find((r) => r.id === s.reservationId) : undefined;
+        const next = nextReservation(reservations, t.key);
+        const mins = next ? minutesUntil(next.startAt, now) : null;
+        const late = !!next && now >= new Date(next.noShowAlertAt).getTime();
+        const lateMin = next ? Math.max(0, -minutesUntil(next.startAt, now)) : 0;
+        return { seated, next, mins, soon: mins !== null && mins <= SOON_MIN, late, lateMin, event: !!(seated?.special || next?.special) };
+    };
+    const resText = (t: PlanTable) => {
+        const r = resOf(t);
+        const ev = r.event ? "Evento · " : "";
+        if (!r.next) return r.seated?.special ? ` · Evento: ${r.seated.special.title}` : "";
+        if (r.late) return ` · ${ev}No llegó la reserva de las ${r.next.time} (${durationText(r.lateMin)})`;
+        if (byTable.get(t.key) && r.soon) return ` · ${ev}Liberar antes de las ${r.next.time} (faltan ${durationText(r.mins ?? 0)})`;
+        return ` · ${ev}Reserva ${r.next.time} · ${r.next.guests} pers.`;
+    };
+    const statusText = (t: PlanTable) => `${baseText(t)}${resText(t)}`;
+    const baseText = (t: PlanTable) => {
         const s = byTable.get(t.key);
         const st = stateOf(t);
         if (!s) return `Libre · ${t.seats} lugares`;
@@ -172,6 +220,27 @@ export function FloorView({ keys, employeeId, selectedKey, refreshToken, onPick,
                     ))}
                 </div>
             )}
+            {/* Reservas: mesas ocupadas que hay que liberar pronto y reservas que no llegaron (todas las plantas) */}
+            {(() => {
+                const items = allTables.map((t) => ({ t, r: resOf(t) })).filter(({ t, r }) => r.next && (r.late || (r.soon && byTable.has(t.key))))
+                    .sort((a, b) => new Date(a.r.next!.startAt).getTime() - new Date(b.r.next!.startAt).getTime());
+                if (!items.length) return null;
+                return (
+                    <div className="lc-res-alerts" role="status">
+                        {items.map(({ t, r }) => (
+                            <button key={t.key} type="button" className={`lc-res-alert ${r.late ? "lc-res-alert--late" : ""} ${r.event ? "lc-res-alert--event" : ""}`} onClick={() => pick(t)}>
+                                <span className="lc-res-alert-table">Mesa {t.label}</span>
+                                <span className="lc-res-alert-text">
+                                    {r.late
+                                        ? `No llegó ${r.next!.name} · ${r.next!.time} · hace ${durationText(r.lateMin)}`
+                                        : `Liberar antes de las ${r.next!.time} · faltan ${durationText(r.mins ?? 0)} · reserva de ${r.next!.name}`}
+                                    {r.event ? " · Evento" : ""}
+                                </span>
+                            </button>
+                        ))}
+                    </div>
+                );
+            })()}
             <div className="lc-floor-meta">
                 <p className="lc-meta">{openHere} de {floor.tables.length} mesas abiertas</p>
                 {/* Leyenda: solo los estados que hay ahora en esta planta */}
@@ -179,6 +248,8 @@ export function FloorView({ keys, employeeId, selectedKey, refreshToken, onPick,
                     {(Object.keys(TABLE_STATES) as TableState[]).filter((k) => k !== "libre" && used.has(k)).map((k) => (
                         <li key={k} className={`lc-legend-item lc-st--${k}`}><span className="lc-legend-dot" aria-hidden="true" />{TABLE_STATES[k]}</li>
                     ))}
+                    {floor.tables.some((t) => resOf(t).next && !resOf(t).event) && <li className="lc-legend-item lc-legend-res"><span className="lc-legend-ring" aria-hidden="true" />Reservada</li>}
+                    {floor.tables.some((t) => resOf(t).event) && <li className="lc-legend-item lc-legend-event"><span className="lc-legend-ring lc-legend-ring--double" aria-hidden="true" />Evento</li>}
                 </ul>
             </div>
 
@@ -188,8 +259,8 @@ export function FloorView({ keys, employeeId, selectedKey, refreshToken, onPick,
                         const s = byTable.get(t.key);
                         return (
                             <li key={t.key}>
-                                <button type="button" className={`lc-person lc-st--${stateOf(t)} ${selectedKey === t.key ? "lc-person--on" : ""}`} onClick={() => pick(t)}>
-                                    <span className="lc-person-name">{s && <span className="lc-legend-dot" aria-hidden="true" />}Mesa {t.label}</span>
+                                <button type="button" className={`lc-person lc-st--${stateOf(t)} ${selectedKey === t.key ? "lc-person--on" : ""} ${resOf(t).event ? "lc-person--event" : resOf(t).next ? "lc-person--res" : ""}`} onClick={() => pick(t)}>
+                                    <span className="lc-person-name">{s && <span className="lc-legend-dot" aria-hidden="true" />}Mesa {t.label}{resOf(t).event && <span className="lc-event-word"> · Evento</span>}</span>
                                     <span className={`lc-person-role ${s ? "lc-st-text" : ""}`}>
                                         {isPending(t.key) && <span className="lc-pending-tag">Sin enviar · </span>}{statusText(t)}
                                     </span>
@@ -210,19 +281,29 @@ export function FloorView({ keys, employeeId, selectedKey, refreshToken, onPick,
                         const s = byTable.get(t.key);
                         const round = t.shape === "round" || t.shape === "bar";
                         const small = Math.min(r.w, r.h) === 1;
+                        const rs = resOf(t);
+                        const ring = (pad: number, cls: string) => (round
+                            ? <ellipse className={cls} cx={r.x + r.w / 2} cy={r.y + r.h / 2} rx={r.w / 2 + pad} ry={r.h / 2 + pad} />
+                            : <rect className={cls} x={r.x - pad} y={r.y - pad} width={r.w + pad * 2} height={r.h + pad * 2} rx={0.2 + pad * 0.3} />);
+                        const resCls = rs.next ? `lc-plan-table--res ${rs.soon ? "lc-plan-table--res-soon" : ""} ${rs.late ? "lc-plan-table--res-late" : ""}` : "";
                         return (
-                            <g key={t.key} className={`lc-plan-table lc-st--${stateOf(t)} ${s ? "lc-plan-table--busy" : ""} ${selectedKey === t.key ? "lc-plan-table--on" : ""} ${isPending(t.key) ? "lc-plan-table--pending" : ""}`}
+                            <g key={t.key} className={`lc-plan-table lc-st--${stateOf(t)} ${s ? "lc-plan-table--busy" : ""} ${selectedKey === t.key ? "lc-plan-table--on" : ""} ${isPending(t.key) ? "lc-plan-table--pending" : ""} ${resCls} ${rs.event ? "lc-plan-table--event" : ""}`}
                                 role="button" tabIndex={0} aria-label={`Mesa ${t.label}, ${statusText(t)}${isPending(t.key) ? ", comanda sin enviar" : ""}`}
                                 onClick={() => pick(t)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") pick(t); }}>
                                 {/* Comanda sin enviar: aro punteado que gira alrededor de la mesa */}
                                 {isPending(t.key) && (round
                                     ? <ellipse className="lc-plan-pending" cx={r.x + r.w / 2} cy={r.y + r.h / 2} rx={r.w / 2 + 0.5} ry={r.h / 2 + 0.5} />
                                     : <rect className="lc-plan-pending" x={r.x - 0.5} y={r.y - 0.5} width={r.w + 1} height={r.h + 1} rx={0.3} />)}
+                                {/* Reserva: aro fino (doble si es evento) */}
+                                {(rs.next || rs.event) && ring(0.58, "lc-plan-res")}
+                                {rs.event && ring(0.76, "lc-plan-res lc-plan-res--outer")}
                                 {chairsOf(t).map((c, i) => { const q = pt(c.x, c.y); return <circle key={i} className="lc-plan-chair" cx={q.x} cy={q.y} r={0.18} />; })}
                                 {round
                                     ? <ellipse className="lc-plan-top" cx={r.x + r.w / 2} cy={r.y + r.h / 2} rx={r.w / 2 - 0.08} ry={r.h / 2 - 0.08} />
                                     : <rect className="lc-plan-top" x={r.x + 0.08} y={r.y + 0.08} width={r.w - 0.16} height={r.h - 0.16} rx={0.12} />}
                                 <text className="lc-plan-name" x={r.x + r.w / 2} y={r.y + r.h / 2 - (s && !small ? 0.22 : 0)} fontSize={small ? 0.42 : 0.62}>{t.label}</text>
+                                {rs.next && !small && <text className="lc-plan-restime" x={r.x + r.w / 2} y={r.y + 0.44} fontSize={0.3}>{rs.event ? "Evento " : ""}{rs.next.time}</text>}
+                                {!rs.next && rs.seated?.special && !small && <text className="lc-plan-restime" x={r.x + r.w / 2} y={r.y + 0.44} fontSize={0.3}>Evento</text>}
                                 {s && !small && <text className="lc-plan-total" x={r.x + r.w / 2} y={r.y + r.h / 2 + 0.42} fontSize={0.34}>{stateOf(t) === "parcial" ? money(s.totalCents - s.paidCents, currency) : money(s.totalCents, currency)}</text>}
                             </g>
                         );

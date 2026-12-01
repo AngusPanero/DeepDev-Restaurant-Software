@@ -162,13 +162,18 @@ export function readApiError(err: any): ApiError {
 export type Ctx = { data: Overview; reload: () => Promise<void>; onApiError: (e: ApiError) => void };
 
 // ── Piezas comunes ────────────────────────────────────────────────────────────
-export const fmtDate = (iso: string | null) => (iso ? new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) : "—");
-export const ago = (iso: string | null) => {
+// Fechas en la zona del LOCAL (tz) cuando se conoce: el dueño puede mirar desde otro país
+export const fmtDate = (iso: string | null, tz?: string) => {
+    if (!iso) return "—";
+    try { return new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(new Date(iso)); }
+    catch { return new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)); }
+};
+export const ago = (iso: string | null, tz?: string) => {
     if (!iso) return "nunca";
     const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
     if (s < 60) return `hace ${s} s`;
     if (s < 3600) return `hace ${Math.round(s / 60)} min`;
-    return fmtDate(iso);
+    return fmtDate(iso, tz);
 };
 export const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 export const onlyDigits = (v: string) => v.replace(/\D/g, "").slice(0, 6);

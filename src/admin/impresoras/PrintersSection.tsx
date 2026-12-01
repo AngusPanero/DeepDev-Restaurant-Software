@@ -86,7 +86,7 @@ function PrinterRow({ ctx, p, onReveal }: { ctx: Ctx; p: Printer; onReveal: (r: 
             <div className="ad-item-row">
                 <div><p className="ad-row-name">{p.name}</p><p className="ad-row-sub">{STATIONS[p.station] ?? p.station} · {p.model} · clave {p.keyPrefix}…</p></div>
                 <span className={`ad-row-cell ${online ? "ad-accent" : "ad-danger"}`}>
-                    {online ? "Conectada" : p.lastSeenAt ? `Sin conexión · ${ago(p.lastSeenAt)}` : "Esperando primera conexión"}
+                    {online ? "Conectada" : p.lastSeenAt ? `Sin conexión · ${ago(p.lastSeenAt, ctx.data.branches.find((x) => x.id === p.branchId)?.timezone)}` : "Esperando primera conexión"}
                     {p.failedJobs > 0 && <> · {p.failedJobs} fallidos</>}
                 </span>
                 <button type="button" className="ad-line" onClick={() => setOpen(!open)}>{open ? "Cerrar" : "Gestionar"}</button>

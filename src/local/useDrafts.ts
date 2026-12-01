@@ -19,7 +19,9 @@ export interface SavedDraft { lines: DraftLine[]; savedAt: number; by: string }
 const validLine = (l: unknown): l is DraftLine => {
     const x = l as DraftLine;
     return !!x && typeof x.uid === "string" && typeof x.itemId === "string" && /^[a-f0-9]{24}$/i.test(x.itemId)
-        && Number.isInteger(x.qty) && x.qty >= 1 && x.qty <= 50 && Array.isArray(x.options) && typeof x.note === "string" && x.note.length <= 200;
+        && Number.isInteger(x.qty) && x.qty >= 1 && x.qty <= 50 && Array.isArray(x.options) && typeof x.note === "string" && x.note.length <= 200
+        && (x.res === undefined || (!!x.res && typeof x.res.itemKey === "string" && /^[a-z0-9-]{1,24}$/.test(x.res.itemKey)
+            && typeof x.res.name === "string" && x.res.name.length <= 90 && Number.isInteger(x.res.unitCents) && x.res.unitCents >= 0));
 };
 const readAll = (): Record<string, SavedDraft> => {
     const out: Record<string, SavedDraft> = {};

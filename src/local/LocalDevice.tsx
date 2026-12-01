@@ -7,7 +7,7 @@ import { DashboardCocina } from "../cocina/DashboardCocina";
 import { Keypad } from "./PinModal";
 // Densidad compacta: va al final para pisar solo los tamaños
 import "./density.css";
-import {
+import { setBranchTimezone,
     API, DeviceError, ROLE_LABELS, clearKeys, loadKeys, messageFor, parse, saveKeys, signedFetch,
     type Current, type Me, type StaffItem,
 } from "./deviceApi";
@@ -101,6 +101,7 @@ export default function LocalDevice() {
     const refresh = useCallback(async (k: CryptoKeyPair) => {
         try {
             const data = await signedFetch<Me>(k, "GET", "/device/me");
+            setBranchTimezone(data.branch?.timezone); // horas en la zona del local
             setMe(data);
             setStage("home");
         } catch (err) {

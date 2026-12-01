@@ -134,3 +134,20 @@
 .lc-tp-movebar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; padding-bottom: 6px; }
 .lc-tp-paneltitle { margin: 0 0 6px; font: 500 13px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.55); }
 .lc-tp-ready { color: var(--st-pagada, #3FC28F); font-weight: 600; }
+
+/* ── Reservas en la mesa ─────────────────────────────────────────────────────
+   Aviso con línea a la izquierda (sin cajas): azul reserva, coral si no llegó,
+   violeta si es evento (menú especial). */
+.lc-tp-event { margin: 4px 0 0; font: 600 14px/1.3 var(--lc-font); color: var(--st-event, var(--lc-accent)); }
+.lc-tp-res { display: grid; gap: 4px; padding: 8px 0 8px 14px; border-left: 2px solid var(--st-res, var(--lc-accent)); }
+.lc-tp-res--event { border-left-color: var(--st-event, var(--lc-accent)); }
+.lc-tp-res--late { border-left-color: var(--st-parcial, #F2795A); }
+.lc-tp-res-text { margin: 0; font: 600 15px/1.3 var(--lc-font); color: var(--lc-fg); }
+.lc-tp-res-sub { margin: 0; font: 400 14px/1.4 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.78); }
+.lc-tp-res--late .lc-tp-res-sub { color: var(--st-parcial, #F2795A); }
+.lc-tp-res-actions { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 4px; }
+.lc-tp-line-lock { font: 500 12px/1.2 var(--lc-font); color: var(--st-event, var(--lc-accent)); align-self: center; white-space: nowrap; }
+
+/* Cocina avisó que no hay: hay que anularlo o cambiarlo */
+.lc-tp-nostock { color: var(--st-parcial, #F2795A); font-weight: 600; }
+.lc-tp-line--nostock { box-shadow: inset 2px 0 0 var(--st-parcial, #F2795A); padding-left: 10px; }

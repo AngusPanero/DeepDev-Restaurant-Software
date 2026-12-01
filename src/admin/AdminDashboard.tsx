@@ -13,6 +13,7 @@ import { PrintersSection } from "./impresoras/PrintersSection";
 import { StaffSection } from "./personal/StaffSection";
 import { CartaSection } from "./carta/CartaSection";
 import { MenusSection } from "./menus/MenusSection";
+import { ReservasSection } from "./reservas/ReservasSection";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Panel del DUEÑO del restaurante (ruta /admin, rol "admin").
@@ -39,6 +40,7 @@ const SECTIONS = [
     { id: "personal", label: "Personal", render: (ctx: Ctx) => <StaffSection ctx={ctx} /> },
     { id: "carta", label: "Carta", render: (ctx: Ctx) => <CartaSection ctx={ctx} /> },
     { id: "menus", label: "Menús", render: (ctx: Ctx) => <MenusSection ctx={ctx} /> },
+    { id: "reservas", label: "Reservas", render: (ctx: Ctx) => <ReservasSection ctx={ctx} /> },
 ] as const satisfies ReadonlyArray<{ id: string; label: string; render: (ctx: Ctx) => ReactNode }>;
 type SectionId = (typeof SECTIONS)[number]["id"];
 

@@ -171,3 +171,10 @@
 .lc-oc-soldout { font: 500 12px/1 var(--lc-font); color: var(--st-parcial, #F2795A); }
 .lc-oc-tile:disabled .lc-oc-tile-img { filter: grayscale(1); opacity: 0.45; }
 .lc-sp-item:disabled { opacity: 0.45; cursor: default; }
+
+/* Menú especial de la reserva (evento): mismo violeta que en el plano */
+.lc-oc-cat--event { color: var(--st-event, var(--lc-accent)); }
+.lc-oc-cat--event.lc-oc-cat--on { text-decoration-color: var(--st-event, var(--lc-accent)); }
+.lc-oc-special { display: grid; gap: 6px; }
+.lc-oc-special-title { margin: 0; font: 600 17px/1.2 var(--lc-display); letter-spacing: -0.015em; color: var(--st-event, var(--lc-accent)); }
+.lc-oc-line--event .lc-oc-line-sub { color: var(--st-event, var(--lc-accent)); }

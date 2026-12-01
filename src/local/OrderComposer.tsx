@@ -12,6 +12,12 @@ import "./setPicker.css";
 // valida extras y pasos. Cada línea puede ir "en espera" para marcharla después.
 // ─────────────────────────────────────────────────────────────────────────────
 const SETS_TAB = "__menus";
+const SPECIAL_TAB = "__especial";
+// Menú especial de la reserva sentada: el camarero solo suma (cubierto extra o más de un plato del menú)
+export interface ComposerSpecial {
+    title: string; pricePerPersonCents: number;
+    items: { key: string; name: string; stepName: string; extraCents: number; drink: boolean; allergens: string[] }[];
+}
 const sameLine = (a: DraftLine, itemId: string, options: DraftLine["options"], note: string) =>
     !a.set && a.itemId === itemId && a.note === note && JSON.stringify(a.options) === JSON.stringify(options);
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -26,15 +32,16 @@ const readLayout = (who: string): MenuLayout => {
 // Solo fotos servidas por Cloudinary (la URL la arma el back; igual se valida acá)
 export const safeImage = (url: string | null | undefined) => (url && url.startsWith("https://res.cloudinary.com/") ? url : null);
 
-export function OrderComposer({ menu, draft, setDraft, sending, onSend, footExtra, prefKey = "equipo", quick = false }: {
+export function OrderComposer({ menu, draft, setDraft, sending, onSend, footExtra, prefKey = "equipo", quick = false, special, reservationId }: {
     menu: DeviceMenu; draft: DraftLine[]; setDraft: (d: DraftLine[]) => void; sending: boolean; onSend: () => void;
     footExtra?: ReactNode; // en la caja: quién envía (y su clave)
     prefKey?: string; // id del empleado: cada uno elige lista o cuadros
     // Caja: tocar suma al instante con la cantidad elegida (1–10 o escrita); opciones y menús en el panel, sin hoja
     quick?: boolean;
+    special?: ComposerSpecial | null; reservationId?: string; // mesa sentada con menú especial
 }) {
     const langs = menu.languages;
-    const [cat, setCat] = useState<string>(menu.categories[0]?.id ?? SETS_TAB);
+    const [cat, setCat] = useState<string>(special ? SPECIAL_TAB : menu.categories[0]?.id ?? SETS_TAB);
     const [query, setQuery] = useState("");
     const [choosing, setChoosing] = useState<MenuItem | null>(null);
     const [pickingSet, setPickingSet] = useState<MenuSet | null>(null);
@@ -77,6 +84,16 @@ export function OrderComposer({ menu, draft, setDraft, sending, onSend, footExtr
             return;
         }
         setChoosing(item);
+    };
+    // Extra del menú especial: se suma directo (sin opciones)
+    const addRes = (itemKey: string, name: string, unitCents: number) => {
+        if (!reservationId) return;
+        const n = quick ? qq : 1;
+        const i = draft.findIndex((d) => d.res?.itemKey === itemKey);
+        if (i >= 0) setDraft(draft.map((d, j) => (j === i ? { ...d, qty: Math.min(50, d.qty + n) } : d)));
+        else setDraft([...draft, { uid: uid(), itemId: reservationId, qty: n, options: [], note: "", res: { itemKey, name, unitCents } }]);
+        setConfirmDiscard(false);
+        if (quick) done(`+${n} ${name}`);
     };
     const setQty = (u: string, qty: number) => setDraft(qty <= 0 ? draft.filter((d) => d.uid !== u) : draft.map((d) => (d.uid === u ? { ...d, qty: Math.min(50, qty) } : d)));
     const toggleHold = (u: string) => setDraft(draft.map((d) => (d.uid === u ? { ...d, hold: !d.hold } : d)));
@@ -122,6 +139,9 @@ export function OrderComposer({ menu, draft, setDraft, sending, onSend, footExtr
                 )}
                 {!q && (
                     <nav className="lc-oc-cats" aria-label="Categorías">
+                        {special && (
+                            <button type="button" aria-pressed={cat === SPECIAL_TAB} className={`lc-oc-cat lc-oc-cat--event ${cat === SPECIAL_TAB ? "lc-oc-cat--on" : ""}`} onClick={() => setCat(SPECIAL_TAB)}>Menú especial</button>
+                        )}
                         {menu.sets.length > 0 && (
                             <button type="button" aria-pressed={cat === SETS_TAB} className={`lc-oc-cat ${cat === SETS_TAB ? "lc-oc-cat--on" : ""}`} onClick={() => setCat(SETS_TAB)}>Menús</button>
                         )}
@@ -132,7 +152,30 @@ export function OrderComposer({ menu, draft, setDraft, sending, onSend, footExtr
                         ))}
                     </nav>
                 )}
-                {!q && cat === SETS_TAB ? (
+                {!q && cat === SPECIAL_TAB && special ? (
+                    <div className="lc-oc-special">
+                        <p className="lc-oc-special-title">{special.title} · {money(special.pricePerPersonCents, menu.currency)} por persona</p>
+                        <p className="lc-meta">Lo reservado ya está en la cuenta. Acá se suma: un cubierto más o más de un plato del menú (se cobra aparte).</p>
+                        <ul className="lc-oc-items">
+                            <li>
+                                <button type="button" className="lc-oc-item" onClick={() => addRes("cover", `Cubierto extra · ${special.title}`, special.pricePerPersonCents)}>
+                                    <span className="lc-oc-item-name">Cubierto extra<span className="lc-oc-more"> · una persona más con todo el menú</span></span>
+                                    <span className="lc-oc-item-price">{money(special.pricePerPersonCents, menu.currency)}</span>
+                                </button>
+                            </li>
+                            {special.items.map((i) => (
+                                <li key={i.key}>
+                                    <button type="button" className="lc-oc-item" onClick={() => addRes(i.key, `${i.name} · extra`, i.extraCents)}>
+                                        <span className="lc-oc-item-name"><span className="lc-oc-step">{i.stepName}</span> {i.name}
+                                            {i.allergens.length > 0 && <span className="lc-oc-more"> · {i.allergens.map((a) => ALLERGEN_LABELS[a] ?? a).join(", ")}</span>}
+                                        </span>
+                                        <span className="lc-oc-item-price">+{money(i.extraCents, menu.currency)}</span>
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                ) : !q && cat === SETS_TAB ? (
                     <ul className={layout === "cuadros" ? "lc-oc-grid" : "lc-oc-items"}>
                         {menu.sets.map((s) => layout === "cuadros" ? (
                             <li key={s.id}>
@@ -244,6 +287,18 @@ export function OrderComposer({ menu, draft, setDraft, sending, onSend, footExtr
                         );
                     })}
                     {plain.map((d) => {
+                        if (d.res) return (
+                            <li key={d.uid} className="lc-oc-line lc-oc-line--qty lc-oc-line--event">
+                                <div className="lc-oc-line-main"><p className="lc-oc-line-name">{d.res.name}</p><p className="lc-oc-line-sub">Menú especial</p></div>
+                                <button type="button" aria-pressed={!!d.hold} className={`lc-oc-hold ${d.hold ? "lc-oc-hold--on" : ""}`} onClick={() => toggleHold(d.uid)}>{d.hold ? "En espera" : "Sale ya"}</button>
+                                <div className="lc-oc-qty" role="group" aria-label={`Cantidad de ${d.res.name}`}>
+                                    <button type="button" onClick={() => setQty(d.uid, d.qty - 1)} aria-label="Uno menos">−</button>
+                                    <span>{d.qty}</span>
+                                    <button type="button" onClick={() => setQty(d.uid, d.qty + 1)} aria-label="Uno más">+</button>
+                                </div>
+                                <span className="lc-oc-line-price">{money(d.res.unitCents * d.qty, menu.currency)}</span>
+                            </li>
+                        );
                         const it = byId.get(d.itemId);
                         if (!it) return (
                             <li key={d.uid} className="lc-oc-line lc-oc-line--gone">

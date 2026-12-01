@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { Sheet } from "../local/Sheet";
-import { isFatal, messageFor, signedFetch } from "../local/deviceApi";
+import { hhmm, isFatal, messageFor, signedFetch } from "../local/deviceApi";
 import { playChime, useSound } from "../local/chime";
 import "./dashboardCocina.css";
 
@@ -14,25 +14,36 @@ import "./dashboardCocina.css";
 //   - Si la misma mesa tiene dos comandas separadas por otras (alguien sumó un
 //     plato), se pueden unir en una.
 //   - Tocar un plato cambia su estado: nuevo → preparando → listo.
+//   - "No hay": un plato ya pedido que no se puede hacer. Al camarero le llega
+//     el aviso (para anularlo o cambiarlo) y, si se elige, queda agotado.
 //   - "Listo" despacha la comanda; se puede recuperar si fue un error.
 //   - Agotados al instante y un resumen de cuánto hay que hacer de cada plato.
+//   - Eventos (reservas con menú especial): se ven desde 3 h antes, con la hora
+//     y lo que hay que preparar; ya sentados, lo que espera "marchar".
 // El back arma las comandas desde lo guardado y valida cada cambio.
 // ─────────────────────────────────────────────────────────────────────────────
 type Station = "cocina" | "barra";
-type Status = "nuevo" | "preparando" | "listo";
+type Status = "nuevo" | "preparando" | "listo" | "sin_stock";
 interface KLine { orderId: string; lineId: string; name: string; qty: number; options: string[]; note: string; step: string; setName: string; status: Status }
 interface Ticket {
     key: string; tableKey: string; tableLabel: string; guests: number; at: string; fired: boolean; sentBy: string; rank: number;
     lines: KLine[]; held: KLine[]; merged: { key: string; at: string; lines: KLine[] }[];
 }
-interface Board { station: Station; canChooseStation: boolean; tickets: Ticket[]; recent: Ticket[]; aggregate: { name: string; options: string[]; qty: number }[]; now: string }
+interface Upcoming {
+    id: string; startAt: string; tableLabels: string[]; guests: number; title: string; seated: boolean;
+    steps: { name: string; items: { name: string; qty: number; note: string; allergens: string[] }[] }[];
+}
+interface Board { station: Station; canChooseStation: boolean; tickets: Ticket[]; recent: Ticket[]; aggregate: { name: string; options: string[]; qty: number }[]; now: string; upcoming?: Upcoming[] }
+const ALLERGEN: Record<string, string> = {
+    gluten: "gluten", crustaceos: "crustáceos", huevo: "huevo", pescado: "pescado", cacahuetes: "cacahuetes", soja: "soja", lacteos: "lácteos",
+    frutos_cascara: "frutos de cáscara", apio: "apio", mostaza: "mostaza", sesamo: "sésamo", sulfitos: "sulfitos", altramuces: "altramuces", moluscos: "moluscos",
+};
 interface KItem { id: string; name: string; category: string; soldOut: boolean }
 
 const REFRESH_MS = 5000;
 const WARN_MIN = 10, LATE_MIN = 20; // colores por tiempo de espera
-const NEXT: Record<Status, Status> = { nuevo: "preparando", preparando: "listo", listo: "nuevo" };
+const NEXT: Record<Status, Status> = { nuevo: "preparando", preparando: "listo", listo: "nuevo", sin_stock: "nuevo" };
 const STATION_LABEL: Record<Station, string> = { cocina: "Cocina", barra: "Barra" };
-const hhmm = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }); };
 
 // Posición nueva para dejar un ticket en `index` dentro de `list` (sin él)
 function rankAt(list: Ticket[], index: number) {
@@ -51,6 +62,10 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
     const [panel, setPanel] = useState<"agotados" | "despachados" | null>(null);
     const [showSummary, setShowSummary] = useState(true);
     const [busyKey, setBusyKey] = useState<string | null>(null);
+    // "No hay": confirmación (y si además queda agotado en la carta)
+    const [outLine, setOutLine] = useState<{ l: KLine; tableLabel: string } | null>(null);
+    const [outSoldOut, setOutSoldOut] = useState(true);
+    const [outMsg, setOutMsg] = useState<string | null>(null);
     const skew = useRef(0); // diferencia entre el reloj del servidor y el del equipo
     // Comanda nueva: suena y queda resaltada unos segundos
     const sound = useSound("cocina");
@@ -93,6 +108,19 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
         setBusyKey(key ?? null);
         try {
             await signedFetch(keys, "POST", path, { ...(station ? { station } : {}), ...body });
+        } catch (e) { fatal(e); }
+        finally { setBusyKey(null); await load(); }
+    };
+
+    const confirmOut = async () => {
+        if (!outLine) return;
+        const { l, tableLabel } = outLine;
+        setOutLine(null);
+        setBusyKey(l.lineId);
+        try {
+            const r = await signedFetch<{ soldOut: boolean }>(keys, "POST", "/device/kitchen/lines/out", { ...(station ? { station } : {}), orderId: l.orderId, lineId: l.lineId, soldOut: outSoldOut });
+            setOutMsg(`Mesa ${tableLabel}: avisado que no hay ${l.name}.${r.soldOut ? " Queda agotado en la carta." : ""}`);
+            window.setTimeout(() => setOutMsg(null), 6000);
         } catch (e) { fatal(e); }
         finally { setBusyKey(null); await load(); }
     };
@@ -151,7 +179,7 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
     };
 
     const ageMin = (iso: string) => Math.max(0, Math.floor((now + skew.current - new Date(iso).getTime()) / 60000));
-    const todo = tickets.reduce((n, t) => n + [...t.lines, ...t.merged.flatMap((m) => m.lines)].filter((l) => l.status !== "listo").reduce((m, l) => m + l.qty, 0), 0);
+    const todo = tickets.reduce((n, t) => n + [...t.lines, ...t.merged.flatMap((m) => m.lines)].filter((l) => l.status !== "listo" && l.status !== "sin_stock").reduce((m, l) => m + l.qty, 0), 0);
     const st = board?.station ?? station ?? "cocina";
 
     return (
@@ -176,6 +204,43 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
                 </div>
             </header>
             {error && <p className="lc-notice" role="alert">{error}</p>}
+            {outMsg && <p className="kd-outmsg" role="status">{outMsg}</p>}
+
+            {/* Eventos: reservas con menú especial (desde 3 h antes; ya sentadas, lo que espera marchar) */}
+            {(board?.upcoming?.length ?? 0) > 0 && (
+                <section className="kd-events" aria-label="Eventos y reservas con menú especial">
+                    {board!.upcoming!.map((u) => {
+                        const mins = Math.round((new Date(u.startAt).getTime() - now - skew.current) / 60000);
+                        return (
+                            <article key={u.id} className="kd-event">
+                                <header className="kd-event-head">
+                                    <p className="kd-event-time">{hhmm(u.startAt)}</p>
+                                    <div>
+                                        <p className="kd-event-title">Evento · {u.title}</p>
+                                        <p className="kd-meta">Mesa {u.tableLabels.join(", ")} · {u.guests} pers. · {u.seated ? "sentados · esperando marchar" : mins > 0 ? `llegan en ${mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`}` : "ya es la hora"}</p>
+                                    </div>
+                                </header>
+                                {u.steps.map((st, i) => (
+                                    <div key={i} className="kd-event-step">
+                                        <p className="kd-event-stepname">{st.name}</p>
+                                        <ul className="kd-event-items">
+                                            {st.items.map((it, j) => (
+                                                <li key={j}>
+                                                    <span className="kd-summary-qty">{it.qty}</span>
+                                                    <span>{it.name}
+                                                        {it.note && <span className="kd-summary-opt"> · “{it.note}”</span>}
+                                                        {it.allergens.length > 0 && <span className="kd-event-allergens"> · {it.allergens.map((a) => ALLERGEN[a] ?? a).join(", ")}</span>}
+                                                    </span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                ))}
+                            </article>
+                        );
+                    })}
+                </section>
+            )}
 
             <div className="kd-body">
                 {!board ? <p className="lc-meta">Cargando comandas…</p> : !tickets.length ? (
@@ -188,7 +253,7 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
                             const sameTable = tickets.filter((x) => x.tableKey === t.tableKey && x.key !== t.key);
                             const joinWith = sameTable.find((x) => tickets.indexOf(x) < i) ?? null; // la anterior de esta mesa
                             const all = [...t.lines, ...t.merged.flatMap((m) => m.lines)];
-                            const done = all.every((l) => l.status === "listo");
+                            const done = all.every((l) => l.status === "listo" || l.status === "sin_stock");
                             return (
                                 <li key={t.key} data-ticket data-index={i}
                                     className={`kd-ticket kd-ticket--${level} ${fresh.has(t.key) ? "kd-ticket--new" : ""} ${dragKey === t.key ? "kd-ticket--dragging" : ""} ${dropAt === i && dragKey !== t.key ? "kd-ticket--drop-before" : ""} ${dropAt === i + 1 && i === tickets.length - 1 && dragKey !== t.key ? "kd-ticket--drop-after" : ""}`}>
@@ -204,7 +269,7 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
                                     </header>
 
                                     <ul className="kd-lines">
-                                        {t.lines.map((l) => <Line key={l.lineId} l={l} onTap={() => cycle(l)} />)}
+                                        {t.lines.map((l) => <Line key={l.lineId} l={l} onTap={() => cycle(l)} onOut={() => { setOutSoldOut(true); setOutLine({ l, tableLabel: t.tableLabel }); }} busy={busyKey === l.lineId} />)}
                                     </ul>
                                     {t.merged.map((m) => (
                                         <div key={m.key} className="kd-merged">
@@ -212,7 +277,7 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
                                                 <span>Sumado a las {hhmm(m.at)}</span>
                                                 <button type="button" className="kd-mini" onClick={() => post("/device/kitchen/tickets/merge", { from: m.key, into: null }, t.key)}>Separar</button>
                                             </p>
-                                            <ul className="kd-lines">{m.lines.map((l) => <Line key={l.lineId} l={l} onTap={() => cycle(l)} />)}</ul>
+                                            <ul className="kd-lines">{m.lines.map((l) => <Line key={l.lineId} l={l} onTap={() => cycle(l)} onOut={() => { setOutSoldOut(true); setOutLine({ l, tableLabel: t.tableLabel }); }} busy={busyKey === l.lineId} />)}</ul>
                                         </div>
                                     ))}
                                     {t.held.length > 0 && (
@@ -248,6 +313,21 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
                 )}
             </div>
 
+            {outLine && (
+                <Sheet title={`No hay · Mesa ${outLine.tableLabel}`} aside={`${outLine.l.qty}× ${outLine.l.name}`} onClose={() => setOutLine(null)}>
+                    <div className="kd-out">
+                        <p className="kd-out-text">Al camarero le llega el aviso para anularlo o cambiarlo con el cliente. La cuenta no se toca hasta que él lo anule.</p>
+                        <label className="kd-out-check">
+                            <input type="checkbox" checked={outSoldOut} onChange={() => setOutSoldOut(!outSoldOut)} />
+                            <span>Marcarlo también como agotado (no se puede pedir más hasta que lo vuelvas a habilitar)</span>
+                        </label>
+                        <div className="kd-out-actions">
+                            <button type="button" className="lc-line lc-line--danger" onClick={confirmOut}>Avisar que no hay</button>
+                            <button type="button" className="lc-line" onClick={() => setOutLine(null)}>Cancelar</button>
+                        </div>
+                    </div>
+                </Sheet>
+            )}
             {panel === "agotados" && <SoldOut keys={keys} station={st} onClose={() => setPanel(null)} onError={fatal} />}
             {panel === "despachados" && board && (
                 <Sheet title="Despachados" aside="Últimas 2 horas" onClose={() => setPanel(null)}>
@@ -270,18 +350,21 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
 }
 
 // Un plato: tocarlo cambia el estado (nuevo → preparando → listo)
-function Line({ l, onTap }: { l: KLine; onTap: () => void }) {
-    const label = l.status === "nuevo" ? "nuevo" : l.status === "preparando" ? "preparando" : "listo";
+function Line({ l, onTap, onOut, busy }: { l: KLine; onTap: () => void; onOut: () => void; busy: boolean }) {
+    const label = l.status === "nuevo" ? "nuevo" : l.status === "preparando" ? "preparando" : l.status === "listo" ? "listo" : "no hay (tocar para deshacer)";
     return (
-        <li>
-            <button type="button" className={`kd-line kd-line--${l.status}`} onClick={onTap} aria-label={`${l.qty} ${l.name}: ${label}. Tocar para cambiar`}>
+        <li className="kd-line-row">
+            <button type="button" className={`kd-line kd-line--${l.status}`} onClick={onTap} disabled={busy} aria-label={`${l.qty} ${l.name}: ${label}. Tocar para cambiar`}>
                 <span className="kd-line-qty">{l.qty}</span>
                 <span className="kd-line-main">
                     <span className="kd-line-name">{l.step ? <span className="kd-line-step">{l.step} · </span> : null}{l.name}</span>
                     {(l.options.length > 0 || l.note) && <span className="kd-line-sub">{[...l.options, l.note && `“${l.note}”`].filter(Boolean).join(" · ")}</span>}
                 </span>
-                <span className="kd-line-state" aria-hidden="true">{l.status === "listo" ? "✓" : l.status === "preparando" ? "•" : ""}</span>
+                <span className="kd-line-state" aria-hidden="true">{l.status === "listo" ? "✓" : l.status === "preparando" ? "•" : l.status === "sin_stock" ? "No hay" : ""}</span>
             </button>
+            {(l.status === "nuevo" || l.status === "preparando") && (
+                <button type="button" className="kd-nohay" disabled={busy} onClick={onOut} aria-label={`No hay ${l.name}`}>No hay</button>
+            )}
         </li>
     );
 }

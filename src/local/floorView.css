@@ -115,3 +115,36 @@
 }
 .lc-pending-tag { color: var(--lc-accent); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .lc-plan-pending { animation: none; } }
+
+/* ── Reservas ─────────────────────────────────────────────────────────────────
+   Desde 3 h antes: aro fino y la hora. Última hora: aro marcado. No llegó
+   (pasada la tolerancia): aro punteado que late. Evento (menú especial): doble
+   aro en violeta y la palabra "Evento", también con la mesa sentada.
+   El color nunca va solo: el texto y el aria-label lo dicen. */
+.lc-root { --st-res: #7FB3FF; --st-event: #C08CFF; }
+.lc-root.theme-light { --st-res: #2F6FD6; --st-event: #8B3FD9; }
+.lc-plan-res { fill: none; stroke: var(--st-res); stroke-width: 0.05; opacity: 0.7; pointer-events: none; }
+.lc-plan-table--res-soon .lc-plan-res { stroke-width: 0.1; opacity: 1; }
+.lc-plan-table--res-late .lc-plan-res { stroke: var(--st-parcial); stroke-dasharray: 0.22 0.16; animation: lc-res-late 1.6s ease-in-out infinite; opacity: 1; }
+.lc-plan-table--res-late .lc-plan-restime { fill: var(--st-parcial); }
+@keyframes lc-res-late { 50% { opacity: 0.35; } }
+.lc-plan-table--event .lc-plan-res { stroke: var(--st-event); stroke-width: 0.08; opacity: 1; }
+.lc-plan-table--event .lc-plan-res--outer { stroke-width: 0.05; }
+.lc-plan-restime { fill: var(--st-res); font-family: var(--lc-font); font-weight: 600; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+.lc-plan-table--event .lc-plan-restime { fill: var(--st-event); }
+.lc-legend-ring { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--st-res); flex: none; }
+.lc-legend-ring--double { border-color: var(--st-event); box-shadow: 0 0 0 2px var(--lc-bg), 0 0 0 3px var(--st-event); }
+.lc-person--res .lc-person-role { color: rgba(var(--lc-fg-rgb), 0.8); }
+.lc-person--event { box-shadow: inset 2px 0 0 var(--st-event); }
+.lc-event-word { color: var(--st-event); font-weight: 600; }
+
+.lc-res-alerts { display: flex; flex-direction: column; gap: 2px; padding: 6px 0 6px 14px; border-left: 2px solid var(--st-res); }
+.lc-res-alert {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-height: 40px; padding: 4px 0;
+    background: none; border: 0; cursor: pointer; text-align: left; color: var(--lc-fg);
+}
+.lc-res-alert-table { font: 600 17px/1.1 var(--lc-display); letter-spacing: -0.015em; color: var(--st-res); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+.lc-res-alert-text { font: 500 14px/1.35 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.86); }
+.lc-res-alert--late .lc-res-alert-table { color: var(--st-parcial); }
+.lc-res-alert--event .lc-res-alert-table { color: var(--st-event); }
+@media (prefers-reduced-motion: reduce) { .lc-plan-table--res-late .lc-plan-res { animation: none; } }

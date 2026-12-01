@@ -92,9 +92,9 @@ function DeviceRow({ ctx, d, onReveal }: { ctx: Ctx; d: Device; onReveal: (r: { 
     return (
         <li className="ad-item">
             <div className="ad-item-row">
-                <div><p className="ad-row-name">{d.name}</p><p className="ad-row-sub">{DEVICE_KINDS[d.kind ?? "sala"].label} · {d.status === "active" ? `Vinculado ${fmtDate(d.pairedAt)}` : "Sin vincular"}</p></div>
+                <div><p className="ad-row-name">{d.name}</p><p className="ad-row-sub">{DEVICE_KINDS[d.kind ?? "sala"].label} · {d.status === "active" ? `Vinculado ${fmtDate(d.pairedAt, ctx.data.branches.find((b) => b.id === d.branchId)?.timezone)}` : "Sin vincular"}</p></div>
                 <span className={`ad-row-cell ${online ? "ad-accent" : d.status === "active" ? "" : "ad-danger"}`}>
-                    {d.status === "active" ? (online ? "En uso ahora" : `Visto ${ago(d.lastSeenAt)}`) : expired ? "Código vencido" : "Esperando el código"}
+                    {d.status === "active" ? (online ? "En uso ahora" : `Visto ${ago(d.lastSeenAt, ctx.data.branches.find((b) => b.id === d.branchId)?.timezone)}`) : expired ? "Código vencido" : "Esperando el código"}
                 </span>
                 <button type="button" className="ad-line" onClick={() => setOpen(!open)}>{open ? "Cerrar" : "Gestionar"}</button>
             </div>
