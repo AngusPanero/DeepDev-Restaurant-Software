@@ -66,6 +66,9 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
     const [outLine, setOutLine] = useState<{ l: KLine; tableLabel: string } | null>(null);
     const [outSoldOut, setOutSoldOut] = useState(true);
     const [outMsg, setOutMsg] = useState<string | null>(null);
+    // Deshacer un "No hay" (y si vuelve a haber, sacarlo de agotados)
+    const [backLine, setBackLine] = useState<{ l: KLine; tableLabel: string } | null>(null);
+    const [restock, setRestock] = useState(true);
     const skew = useRef(0); // diferencia entre el reloj del servidor y el del equipo
     // Comanda nueva: suena y queda resaltada unos segundos
     const sound = useSound("cocina");
@@ -123,6 +126,24 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
             window.setTimeout(() => setOutMsg(null), 6000);
         } catch (e) { fatal(e); }
         finally { setBusyKey(null); await load(); }
+    };
+
+    const confirmBack = async () => {
+        if (!backLine) return;
+        const { l, tableLabel } = backLine;
+        setBackLine(null);
+        setBusyKey(l.lineId);
+        try {
+            const r = await signedFetch<{ restocked: boolean }>(keys, "POST", "/device/kitchen/lines/back", { ...(station ? { station } : {}), orderId: l.orderId, lineId: l.lineId, restock });
+            setOutMsg(`Mesa ${tableLabel}: ${l.name} vuelve a estar pendiente.${r.restocked ? " Ya no está agotado." : ""}`);
+            window.setTimeout(() => setOutMsg(null), 6000);
+        } catch (e) { fatal(e); }
+        finally { setBusyKey(null); await load(); }
+    };
+    // Tocar un plato: cambia el estado; si es un "No hay", pregunta antes de deshacerlo
+    const tapLine = (l: KLine, tableLabel: string) => {
+        if (l.status === "sin_stock") { setRestock(true); setBackLine({ l, tableLabel }); return; }
+        cycle(l);
     };
 
     const tickets = board?.tickets ?? [];
@@ -269,7 +290,7 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
                                     </header>
 
                                     <ul className="kd-lines">
-                                        {t.lines.map((l) => <Line key={l.lineId} l={l} onTap={() => cycle(l)} onOut={() => { setOutSoldOut(true); setOutLine({ l, tableLabel: t.tableLabel }); }} busy={busyKey === l.lineId} />)}
+                                        {t.lines.map((l) => <Line key={l.lineId} l={l} onTap={() => tapLine(l, t.tableLabel)} onOut={() => { setOutSoldOut(true); setOutLine({ l, tableLabel: t.tableLabel }); }} busy={busyKey === l.lineId} />)}
                                     </ul>
                                     {t.merged.map((m) => (
                                         <div key={m.key} className="kd-merged">
@@ -277,7 +298,7 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
                                                 <span>Sumado a las {hhmm(m.at)}</span>
                                                 <button type="button" className="kd-mini" onClick={() => post("/device/kitchen/tickets/merge", { from: m.key, into: null }, t.key)}>Separar</button>
                                             </p>
-                                            <ul className="kd-lines">{m.lines.map((l) => <Line key={l.lineId} l={l} onTap={() => cycle(l)} onOut={() => { setOutSoldOut(true); setOutLine({ l, tableLabel: t.tableLabel }); }} busy={busyKey === l.lineId} />)}</ul>
+                                            <ul className="kd-lines">{m.lines.map((l) => <Line key={l.lineId} l={l} onTap={() => tapLine(l, t.tableLabel)} onOut={() => { setOutSoldOut(true); setOutLine({ l, tableLabel: t.tableLabel }); }} busy={busyKey === l.lineId} />)}</ul>
                                         </div>
                                     ))}
                                     {t.held.length > 0 && (
@@ -328,6 +349,21 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
                     </div>
                 </Sheet>
             )}
+            {backLine && (
+                <Sheet title={`Deshacer “No hay” · Mesa ${backLine.tableLabel}`} aside={`${backLine.l.qty}× ${backLine.l.name}`} onClose={() => setBackLine(null)}>
+                    <div className="kd-out">
+                        <p className="kd-out-text">El plato vuelve a quedar pendiente en la comanda. Si el camarero ya lo anuló, no vuelve a la cuenta.</p>
+                        <label className="kd-out-check">
+                            <input type="checkbox" checked={restock} onChange={() => setRestock(!restock)} />
+                            <span>Volvió a haber: sacarlo también de agotados (se puede volver a pedir)</span>
+                        </label>
+                        <div className="kd-out-actions">
+                            <button type="button" className="lc-line lc-line--main" onClick={confirmBack}>Deshacer el “No hay”</button>
+                            <button type="button" className="lc-line" onClick={() => setBackLine(null)}>Cancelar</button>
+                        </div>
+                    </div>
+                </Sheet>
+            )}
             {panel === "agotados" && <SoldOut keys={keys} station={st} onClose={() => setPanel(null)} onError={fatal} />}
             {panel === "despachados" && board && (
                 <Sheet title="Despachados" aside="Últimas 2 horas" onClose={() => setPanel(null)}>
@@ -359,6 +395,7 @@ function Line({ l, onTap, onOut, busy }: { l: KLine; onTap: () => void; onOut: (
                 <span className="kd-line-main">
                     <span className="kd-line-name">{l.step ? <span className="kd-line-step">{l.step} · </span> : null}{l.name}</span>
                     {(l.options.length > 0 || l.note) && <span className="kd-line-sub">{[...l.options, l.note && `“${l.note}”`].filter(Boolean).join(" · ")}</span>}
+                    {l.status === "sin_stock" && <span className="kd-line-sub kd-line-wait">Avisado al camarero · tocar para deshacer</span>}
                 </span>
                 <span className="kd-line-state" aria-hidden="true">{l.status === "listo" ? "✓" : l.status === "preparando" ? "•" : l.status === "sin_stock" ? "No hay" : ""}</span>
             </button>

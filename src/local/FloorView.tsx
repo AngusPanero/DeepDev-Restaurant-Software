@@ -71,7 +71,7 @@ const byLabel = (a: PlanTable, b: PlanTable) => a.label.localeCompare(b.label, "
 
 export interface PickedTable { key: string; label: string; seats: number }
 export interface RecentOrder { id: string; at: string; tableLabel: string; mine: boolean }
-export interface FloorData { floors: PlanFloor[]; sessions: TableSession[]; currency: string; recentOrders?: RecentOrder[]; reservations?: PlanReservation[]; skewMs?: number }
+export interface FloorData { floors: PlanFloor[]; sessions: TableSession[]; currency: string; recentOrders?: RecentOrder[]; reservations?: PlanReservation[]; skewMs?: number; soldOut?: string[] }
 const SOON_MIN = 60;
 // Mesas ocupadas con una reserva confirmada en los próximos 15 min (aviso con sonido)
 export function freeSoonAlerts(d: FloorData, minutes = 15) {
@@ -105,7 +105,7 @@ export function FloorView({ keys, employeeId, selectedKey, refreshToken, onPick,
 
     const load = useCallback(async (first: boolean) => {
         try {
-            const d = await signedFetch<{ floors: PlanFloor[]; sessions: TableSession[]; currency: string; recentOrders?: RecentOrder[]; reservations?: PlanReservation[]; now?: string }>(keys, "GET", "/device/tables");
+            const d = await signedFetch<{ floors: PlanFloor[]; sessions: TableSession[]; currency: string; recentOrders?: RecentOrder[]; reservations?: PlanReservation[]; now?: string; soldOut?: string[] }>(keys, "GET", "/device/tables");
             const list = Array.isArray(d.floors) ? d.floors : [];
             const res = Array.isArray(d.reservations) ? d.reservations : [];
             const sk = d.now ? new Date(d.now).getTime() - Date.now() : 0;
@@ -114,7 +114,7 @@ export function FloorView({ keys, employeeId, selectedKey, refreshToken, onPick,
             setCurrency(d.currency || "EUR");
             setReservations(res);
             setSkew(Number.isFinite(sk) ? sk : 0);
-            onData?.({ floors: list, sessions: Array.isArray(d.sessions) ? d.sessions : [], currency: d.currency || "EUR", recentOrders: Array.isArray(d.recentOrders) ? d.recentOrders : [], reservations: res, skewMs: Number.isFinite(sk) ? sk : 0 });
+            onData?.({ floors: list, sessions: Array.isArray(d.sessions) ? d.sessions : [], currency: d.currency || "EUR", recentOrders: Array.isArray(d.recentOrders) ? d.recentOrders : [], reservations: res, skewMs: Number.isFinite(sk) ? sk : 0, soldOut: Array.isArray(d.soldOut) ? d.soldOut : undefined });
             if (first) {
                 const saved = readFloor(employeeId);
                 setFloorKey(list.some((f) => f.key === saved) ? saved : list[0]?.key ?? "");

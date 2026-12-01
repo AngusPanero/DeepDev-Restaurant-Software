@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FloorView, freeSoonAlerts, type FloorData, type PickedTable } from "./FloorView";
 import { TablePanel } from "./TablePanel";
-import { isFatal, signedFetch, type DeviceMenu, type DraftLine } from "./deviceApi";
+import { applySoldOut, isFatal, signedFetch, type DeviceMenu, type DraftLine } from "./deviceApi";
 import { useDrafts } from "./useDrafts";
 import { playChime, useSound } from "./chime";
 import "./waiterView.css";
@@ -57,8 +57,9 @@ export function WaiterView({ keys, employeeId, employeeName = "", onError }: { k
         let alive = true;
         const load = async () => {
             try {
-                const d = await signedFetch<{ ready: Ready[]; out?: Ready[] }>(keys, "GET", "/device/ready");
+                const d = await signedFetch<{ ready: Ready[]; out?: Ready[]; soldOut?: string[] }>(keys, "GET", "/device/ready");
                 if (!alive) return;
+                setMenu((m) => applySoldOut(m, d.soldOut)); // agotados al instante, sin recargar
                 const outList = Array.isArray(d.out) ? d.out : [];
                 const firstOut = !seenOut.current;
                 if (!seenOut.current) seenOut.current = new Set();
@@ -112,6 +113,7 @@ export function WaiterView({ keys, employeeId, employeeName = "", onError }: { k
 
     const onData = useCallback((d: FloorData) => {
         setPlan(d);
+        setMenu((m) => applySoldOut(m, d.soldOut));
         const mine = freeSoonAlerts(d).filter((a) => a.openedById === employeeId);
         const fresh = mine.filter((a) => !warned.current.has(a.reservationId));
         fresh.forEach((a) => warned.current.add(a.reservationId));

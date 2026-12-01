@@ -173,3 +173,4 @@
 .kd-out-check input { width: 20px; height: 20px; margin-top: 1px; accent-color: var(--kd-out, #F2795A); flex: none; }
 .kd-out-actions { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .kd { --kd-out: var(--kd-late); }
+.kd-line--sin_stock .kd-line-wait { color: rgba(var(--lc-fg-rgb), 0.6); text-decoration: none; }

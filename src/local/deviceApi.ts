@@ -321,6 +321,15 @@ export const nameIn = (t: I18n, langs: string[]) =>
     [...langs, "es", "en", "de", "it", "fr"].map((l) => t[l as keyof I18n]).find(Boolean) ?? "—";
 export const money = (cents: number, currency: string) =>
     new Intl.NumberFormat("es-ES", { style: "currency", currency }).format(cents / 100);
+// Agotados al instante: aplica la lista de ids que manda el servidor (sin recargar la carta).
+// Devuelve el mismo objeto si nada cambió (no re-renderiza de más).
+export function applySoldOut(menu: DeviceMenu | null, ids: unknown): DeviceMenu | null {
+    if (!menu || !Array.isArray(ids)) return menu;
+    const out = new Set(ids.filter((x): x is string => typeof x === "string"));
+    if (!menu.items.some((i) => !!i.soldOut !== out.has(i.id))) return menu;
+    return { ...menu, items: menu.items.map((i) => (!!i.soldOut === out.has(i.id) ? i : { ...i, soldOut: out.has(i.id) })) };
+}
+
 // Las horas se muestran SIEMPRE en la zona del local (no la del equipo): un
 // celular configurado en otro país ve la hora de Suiza si el local es de Suiza.
 let branchTz: string | undefined;

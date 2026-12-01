@@ -5,7 +5,7 @@ import { TablePanel, type DeskInfo } from "../local/TablePanel";
 import { useDrafts } from "../local/useDrafts";
 import { playChime, useSound } from "../local/chime";
 import {
-    PAY_LABELS, TABLE_STATES, getBranchTimezone, isFatal, messageFor, money, nameIn, signedFetch, tableState,
+    PAY_LABELS, TABLE_STATES, applySoldOut, getBranchTimezone, isFatal, messageFor, money, nameIn, signedFetch, tableState,
     type Current, type DeviceMenu, type DraftLine, type FullReservation, type Signer, type TableSession, type TableState,
 } from "../local/deviceApi";
 import "./encargadoDashboard.css";
@@ -115,6 +115,7 @@ export function EncargadoDashboard({ keys, current, signers, onError }: {
     const arrivedTimer = useRef<number | undefined>(undefined);
     const onData = useCallback((d: FloorData) => {
         setPlan(d);
+        setMenu((m) => applySoldOut(m, d.soldOut)); // agotados al instante, sin recargar
         // Mesa ocupada y reserva en 15 min: suena una vez por reserva
         const soon = freeSoonAlerts(d);
         const newSoon = soon.filter((a) => !warned.current.has(a.reservationId));
