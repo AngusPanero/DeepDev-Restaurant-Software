@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import "./registerMinimal.css";
 import { UseTheme } from "../contexts/ThemeContext";
 import { UseSession } from "../contexts/SessionContext";
@@ -11,6 +11,36 @@ const LEGAL_LINKS = {
 };
 
 const EXIT_MS = 400;
+
+// ── Cloudflare Turnstile (anti-bot) ──────────────────────────────────────────
+// La site key es pública (VITE_*). El token que da el widget sirve UNA vez y lo
+// valida el back contra Cloudflare: el front no decide nada. En local se usan
+// las claves de prueba (1x00000000000000000000AA), que aprueban siempre.
+const TURNSTILE_SITE_KEY = String(import.meta.env.VITE_TURNSTILE_SITE_KEY || "").trim();
+const TURNSTILE_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+type TurnstileApi = {
+    render: (el: HTMLElement, opts: Record<string, unknown>) => string;
+    reset: (id: string) => void;
+    remove: (id: string) => void;
+};
+declare global { interface Window { turnstile?: TurnstileApi } }
+
+// El script se carga una sola vez aunque el formulario se abra muchas veces
+let turnstileLoader: Promise<TurnstileApi> | null = null;
+function loadTurnstile(): Promise<TurnstileApi> {
+    if (window.turnstile) return Promise.resolve(window.turnstile);
+    if (turnstileLoader) return turnstileLoader;
+    turnstileLoader = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = TURNSTILE_SRC;
+        script.async = true;
+        script.defer = true;
+        script.onload = () => (window.turnstile ? resolve(window.turnstile) : reject(new Error("turnstile")));
+        script.onerror = () => { turnstileLoader = null; reject(new Error("turnstile")); };
+        document.head.appendChild(script);
+    });
+    return turnstileLoader;
+}
 
 // Mismo criterio que valida el backend en /register
 const SPECIAL = /[!@#$%^&*()_+=[\]{};':"\\|,.<>/?`~-]/;
@@ -47,6 +77,11 @@ const RegisterMinimal = ({ openLogin, closeRegister }: RegisterProps) => {
     const [showRequirements, setShowRequirements] = useState(false);
     const [visiblePassword, setVisiblePassword] = useState<boolean>(false);
     const [acceptedLegal, setAcceptedLegal] = useState<boolean>(false);
+    // Captcha: token del widget (vacío hasta que Cloudflare confirma)
+    const captchaBox = useRef<HTMLDivElement>(null);
+    const widgetId = useRef<string | null>(null);
+    const [captchaToken, setCaptchaToken] = useState("");
+    const [captchaError, setCaptchaError] = useState("");
 
     const isLoading = loading === true;
     const errorText = typeof error === "string" ? error : "";
@@ -78,6 +113,7 @@ const RegisterMinimal = ({ openLogin, closeRegister }: RegisterProps) => {
         metCount === passwordRequirements.length &&
         password === password2 &&
         acceptedLegal &&
+        (!TURNSTILE_SITE_KEY || !!captchaToken) &&
         !isLoading;
 
     const validatePassword = (pass: string) => {
@@ -95,6 +131,47 @@ const RegisterMinimal = ({ openLogin, closeRegister }: RegisterProps) => {
         setError(null);
     }, []);
 
+    // Widget de Turnstile dentro del formulario (render explícito: se dibuja en
+    // captchaBox y se borra al cerrar el registro)
+    useEffect(() => {
+        if (!TURNSTILE_SITE_KEY) {
+            if (import.meta.env.PROD) console.error("Falta VITE_TURNSTILE_SITE_KEY: el registro va a fallar");
+            return;
+        }
+        let alive = true;
+        loadTurnstile()
+            .then((ts) => {
+                if (!alive || !captchaBox.current || widgetId.current) return;
+                widgetId.current = ts.render(captchaBox.current, {
+                    sitekey: TURNSTILE_SITE_KEY,
+                    action: "register",
+                    theme: theme === "light" ? "light" : "dark",
+                    language: "es",
+                    size: "flexible",
+                    // Solo se ve si Cloudflare necesita que la persona toque algo
+                    appearance: "interaction-only",
+                    callback: (token: string) => { setCaptchaToken(token); setCaptchaError(""); },
+                    "expired-callback": () => setCaptchaToken(""),
+                    "error-callback": () => {
+                        setCaptchaToken("");
+                        setCaptchaError("No pudimos verificar que no sos un robot. Recargá la página y probá de nuevo.");
+                    },
+                });
+            })
+            .catch(() => { if (alive) setCaptchaError("No se pudo cargar la verificación anti-robots. Revisá tu conexión o desactivá el bloqueador para este sitio."); });
+        return () => {
+            alive = false;
+            if (widgetId.current && window.turnstile) window.turnstile.remove(widgetId.current);
+            widgetId.current = null;
+        };
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Token nuevo (cada uno sirve una sola vez): después de un intento fallido
+    const resetCaptcha = () => {
+        setCaptchaToken("");
+        if (widgetId.current && window.turnstile) window.turnstile.reset(widgetId.current);
+    };
+
     // Pantalla completa: cierra con Escape o con "Cerrar" (no hay "afuera")
     useEffect(() => {
         const handleKey = (e: KeyboardEvent) => e.key === "Escape" && handleClose();
@@ -106,23 +183,27 @@ const RegisterMinimal = ({ openLogin, closeRegister }: RegisterProps) => {
         };
     }, []);
 
-    // handleRegister(email, password, loginOpen, registerOpen):
+    // handleRegister(email, password, acceptedLegal, loginOpen, registerOpen, turnstileToken):
     // con 201 llama registerOpen(false) + loginOpen(true) y deja el aviso
     // "Cuenta creada..." en `error`, que el login muestra como info.
     // Acá se traduce a: animación de salida → vuelve al login.
+    // Si falla, el token ya se gastó: se pide uno nuevo.
     const onSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!acceptedLegal || isLoading) return;
         if (!validatePassword(password)) return;
         if (password !== password2) return;
+        if (TURNSTILE_SITE_KEY && !captchaToken) return;
 
-        await handleRegister(
+        const created = await handleRegister(
             email,
             password,
             acceptedLegal,
             (open: boolean) => { if (open) leaveThen(goBackToLogin); },
-            () => { /* el cierre lo hace leaveThen junto con la vuelta al login */ }
+            () => { /* el cierre lo hace leaveThen junto con la vuelta al login */ },
+            captchaToken || undefined
         );
+        if (!created) resetCaptcha();
     };
 
     const goBackToLogin = () => {
@@ -307,6 +388,9 @@ const RegisterMinimal = ({ openLogin, closeRegister }: RegisterProps) => {
                         </span>
                     </label>
 
+                    {/* Verificación anti-robots (Cloudflare Turnstile) */}
+                    {TURNSTILE_SITE_KEY && <div ref={captchaBox} className="reg-min-captcha" />}
+
                     <div className="reg-min-feedback" role="alert">
                         {mismatch && (
                             <p className="reg-min-msg is-error">
@@ -318,6 +402,18 @@ const RegisterMinimal = ({ openLogin, closeRegister }: RegisterProps) => {
                             <p className="reg-min-msg is-error">
                                 <span className="reg-min-msg-dash" aria-hidden="true" />
                                 {passwordError}
+                            </p>
+                        )}
+                        {captchaError && (
+                            <p className="reg-min-msg is-error">
+                                <span className="reg-min-msg-dash" aria-hidden="true" />
+                                {captchaError}
+                            </p>
+                        )}
+                        {TURNSTILE_SITE_KEY && !captchaToken && !captchaError && acceptedLegal && metCount === passwordRequirements.length && password === password2 && (
+                            <p className="reg-min-msg is-info">
+                                <span className="reg-min-msg-dash" aria-hidden="true" />
+                                Verificando que no sos un robot…
                             </p>
                         )}
                         {errorText && (

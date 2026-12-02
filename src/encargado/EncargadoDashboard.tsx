@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { FloorView, freeSoonAlerts, type FloorData, type PickedTable } from "../local/FloorView";
+import { Payments } from "./Payments";
 import { Reservations, type DayList, type ReservationsApi, type ResMenuItem, type ResTable } from "./Reservations";
 import { TablePanel, type DeskInfo } from "../local/TablePanel";
 import { useDrafts } from "../local/useDrafts";
@@ -94,6 +95,7 @@ export function EncargadoDashboard({ keys, current, signers, onError }: {
     const [refreshToken, setRefreshToken] = useState(0);
     const [plan, setPlan] = useState<FloorData | null>(null);
     const [showRes, setShowRes] = useState(false);
+    const [showPay, setShowPay] = useState(false); // Cobros del día (devoluciones y anulaciones)
     const warned = useRef<Set<string>>(new Set());
     const [freeSoon, setFreeSoon] = useState<ReturnType<typeof freeSoonAlerts>>([]);
     const wide3 = useMedia(WIDE3);
@@ -256,7 +258,8 @@ export function EncargadoDashboard({ keys, current, signers, onError }: {
                 </dl>
                 <div className="lc-ed-bar-actions">
                     <p className="lc-ed-arrived" role="status" aria-live="polite">{arrived.length ? `Nueva comanda · Mesa ${arrived.join(", ")}` : ""}</p>
-                    <button type="button" className={`lc-line ${showRes ? "lc-line--main" : ""}`} aria-pressed={showRes} onClick={() => setShowRes((v) => !v)}>{showRes ? "Volver a las mesas" : "Reservas"}</button>
+                    <button type="button" className={`lc-line ${showPay ? "lc-line--main" : ""}`} aria-pressed={showPay} onClick={() => { setShowPay((v) => !v); setShowRes(false); }}>{showPay ? "Volver a las mesas" : "Cobros"}</button>
+                    <button type="button" className={`lc-line ${showRes ? "lc-line--main" : ""}`} aria-pressed={showRes} onClick={() => { setShowRes((v) => !v); setShowPay(false); }}>{showRes ? "Volver a las mesas" : "Reservas"}</button>
                     <button type="button" className="lc-tp-act" aria-pressed={sound.on && sound.ready} data-needs-tap={sound.needsTap || undefined} onClick={sound.toggle}>{sound.label}</button>
                     {table && <button type="button" className="lc-line" onClick={() => setTable(null)}>Ver resumen</button>}
                 </div>
@@ -267,7 +270,12 @@ export function EncargadoDashboard({ keys, current, signers, onError }: {
                     Liberar pronto: {freeSoon.map((a) => `Mesa ${a.tableLabel} (reserva ${a.time} · ${a.name})`).join(" · ")}
                 </p>
             )}
-            {showRes ? (
+            {showPay ? (
+                <div className="lc-ed-res">
+                    <div hidden>{floor}</div>
+                    <Payments keys={keys} onError={fatal} />
+                </div>
+            ) : showRes ? (
                 <div className="lc-ed-res">
                     {/* El plano sigue cargándose (oculto) para avisos y reservas del día */}
                     <div hidden>{floor}</div>

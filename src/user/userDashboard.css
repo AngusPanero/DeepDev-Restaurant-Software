@@ -1,177 +1,128 @@
-/* Panel de usuario — DeepDev · prefijo ud- */
-@import url("https://fonts.googleapis.com/css2?family=Funnel+Display:wght@400;500;600&family=Geist:wght@400;500&display=swap");
-
-.ud-page.theme-dark {
-    --ud-bg: #0A1421;
-    --ud-fg: #E7F3F7;
-    --ud-fg-rgb: 231, 243, 247;
-    --ud-accent: #4B92F4;
+/* ─────────────────────────────────────────────────────────────────────────────
+   Cuenta del cliente (/dashboard). Sin cajas: escala tipográfica, líneas de
+   1px y aire. Tema escopeado a .ud-root (theme-dark / theme-light), nunca a :root.
+   ───────────────────────────────────────────────────────────────────────────── */
+.ud-root {
+  --ud-display: "Funnel Display", "Geist", system-ui, sans-serif;
+  --ud-font: "Geist", system-ui, sans-serif;
+  --ud-accent: #4B92F4;
+  --ud-ok: #3FC28F;
+  --ud-danger: #F2795A;
+  min-height: 100svh;
+  padding: clamp(96px, 12vh, 140px) max(clamp(20px, 3.4vw, 48px), env(safe-area-inset-right)) 80px max(clamp(20px, 3.4vw, 48px), env(safe-area-inset-left));
+  background: var(--ud-bg); color: var(--ud-fg); font: 400 16px/1.55 var(--ud-font);
 }
+.ud-root.theme-dark { --ud-bg: #0A1421; --ud-fg: #E7F3F7; --ud-fg-rgb: 231, 243, 247; }
+.ud-root.theme-light { --ud-bg: #E7F3F7; --ud-fg: #0A1421; --ud-fg-rgb: 10, 20, 33; --ud-accent: #2F78E8; }
+.ud-root > * { max-width: 880px; }
 
-.ud-page.theme-light {
-    --ud-bg: #E7F3F7;
-    --ud-fg: #0A1421;
-    --ud-fg-rgb: 10, 20, 33;
-    --ud-accent: #2F78E8;
-}
+.ud-kicker { margin: 0 0 14px; font: 500 14px/1.3 var(--ud-font); color: rgba(var(--ud-fg-rgb), 0.64); }
+.ud-kicker span { color: var(--ud-accent); font-variant-numeric: tabular-nums; }
+.ud-title { margin: 0; font: 500 clamp(40px, min(6vw, 11vh), 88px)/0.94 var(--ud-display); letter-spacing: -0.045em; text-wrap: balance; }
+.ud-subtitle { margin: 0 0 18px; font: 500 clamp(24px, 2.4vw, 34px)/1.1 var(--ud-display); letter-spacing: -0.025em; text-wrap: balance; }
+.ud-meta { margin: 0; font: 400 15px/1.5 var(--ud-font); color: rgba(var(--ud-fg-rgb), 0.62); text-wrap: pretty; }
+.ud-label { margin: 0; font: 500 14px/1.3 var(--ud-font); color: rgba(var(--ud-fg-rgb), 0.7); }
+.ud-big { margin: 2px 0; font: 500 clamp(44px, 6vw, 72px)/0.9 var(--ud-display); letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
 
-.ud-page {
-    --ud-display: "Funnel Display", "Geist", system-ui, sans-serif;
-    --ud-font: "Geist", system-ui, sans-serif;
-    --ud-line: rgba(var(--ud-fg-rgb), 0.14);
-    --ud-gut: max(clamp(20px, 3.4vw, 48px), env(safe-area-inset-left));
+.ud-head { padding-bottom: 28px; }
+.ud-head .ud-meta { margin-top: 12px; }
+.ud-block { padding: 36px 0 40px; }
 
-    min-height: 100vh;
-    min-height: 100svh;
-    background: var(--ud-bg);
-    color: var(--ud-fg);
-    font-family: var(--ud-font);
-    font-style: normal;
-    /* deja lugar para el navbar fijo del sitio */
-    padding-top: 80px;
-}
-
-.ud-page *,
-.ud-page *::before,
-.ud-page *::after {
-    box-sizing: border-box;
-}
-
-/* ── Barra superior ──────────────────────────── */
-.ud-bar {
-    border-bottom: 1px solid var(--ud-line);
-}
-
-.ud-bar-inner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    min-height: 64px;
-    padding: 0 var(--ud-gut);
-}
-
-.ud-brand {
-    margin: 0;
-    font: 600 20px / 1 var(--ud-display);
-    letter-spacing: -0.035em;
-}
-
-.ud-brand > span:first-child {
-    color: var(--ud-accent);
-}
-
-.ud-brand-tag {
-    margin-left: 12px;
-    font: 500 13px / 1 var(--ud-font);
-    letter-spacing: 0;
-    color: rgba(var(--ud-fg-rgb), 0.58);
-}
-
-/* ── Pestañas (aparecen con dos o más secciones) ── */
+/* Menú horizontal: texto con número, subrayado de acento en la sección activa.
+   En el celular se desliza de costado (sin barra visible). */
 .ud-tabs {
-    display: flex;
-    gap: 28px;
-    overflow-x: auto;
-    scrollbar-width: none;
+  display: flex; gap: 0 clamp(20px, 3vw, 40px); overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  border-bottom: 1px solid rgba(var(--ud-fg-rgb), 0.14); scroll-snap-type: x proximity;
 }
-
-.ud-tabs::-webkit-scrollbar {
-    display: none;
-}
-
+.ud-tabs::-webkit-scrollbar { display: none; }
 .ud-tab {
-    position: relative;
-    min-height: 44px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: rgba(var(--ud-fg-rgb), 0.58);
-    font: 500 15px / 1 var(--ud-display);
-    letter-spacing: -0.01em;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: color 0.3s;
+  position: relative; flex: none; display: inline-flex; align-items: baseline; gap: 6px; min-height: 48px; padding: 0; background: none; border: 0;
+  color: rgba(var(--ud-fg-rgb), 0.55); font: 500 clamp(16px, 1.2vw, 18px)/1 var(--ud-display); letter-spacing: -0.015em; cursor: pointer; scroll-snap-align: start;
+  transition: color .3s cubic-bezier(.16,1,.3,1);
 }
-
+.ud-tab-num { font: 500 12px/1 var(--ud-font); color: var(--ud-accent); font-variant-numeric: tabular-nums; }
 .ud-tab::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 1.5px;
-    background: var(--ud-accent);
-    transform: scaleX(0);
-    transform-origin: 0 50%;
-    transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--ud-accent);
+  transform: scaleX(0); transform-origin: 0 50%; opacity: 0; transition: transform .5s cubic-bezier(.16,1,.3,1), opacity .2s;
 }
+.ud-tab--on { color: var(--ud-fg); }
+.ud-tab--on::after { transform: scaleX(1); opacity: 1; }
+@media (hover: hover) { .ud-tab:not(.ud-tab--on):hover { color: var(--ud-fg); } }
+.ud-tab:focus-visible { outline: 2px solid var(--ud-accent); outline-offset: 4px; }
+.ud-gap { margin-top: 22px; }
 
-.ud-tab:hover,
-.ud-tab--active {
-    color: var(--ud-fg);
-}
+.ud-notice { margin: 12px 0 0; padding-left: 12px; border-left: 2px solid var(--ud-danger); font: 500 15px/1.45 var(--ud-font); color: var(--ud-danger); }
+.ud-notice--ok { border-left-color: var(--ud-ok); color: var(--ud-ok); }
 
-.ud-tab--active::after {
-    transform: scaleX(1);
+/* Formulario: campos con línea abajo */
+.ud-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 22px 28px; }
+.ud-field { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.ud-wide { grid-column: 1 / -1; }
+.ud-input {
+  min-height: 46px; padding: 0; background: transparent; border: 0; border-bottom: 1px solid rgba(var(--ud-fg-rgb), 0.26);
+  color: var(--ud-fg); font: 500 19px/1.2 var(--ud-display); border-radius: 0; outline: none; width: 100%;
 }
+.ud-input:focus { border-bottom-color: var(--ud-accent); }
+.ud-input:disabled { color: rgba(var(--ud-fg-rgb), 0.5); }
+select.ud-input { appearance: none; cursor: pointer; }
+select.ud-input option { color: #0A1421; }
+.ud-birthday { grid-template-columns: 1fr 2fr; column-gap: 18px; }
+.ud-birthday legend { grid-column: 1 / -1; margin-bottom: 6px; }
+@media (hover: none) and (pointer: coarse) { .ud-input { font-size: 16px; } }
 
-.ud-tab:focus-visible {
-    outline: 2px solid var(--ud-accent);
-    outline-offset: 4px;
+/* Botón tipo línea */
+.ud-line {
+  position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0 0 4px; background: none; border: 0;
+  border-bottom: 1px solid rgba(var(--ud-fg-rgb), 0.3); color: var(--ud-fg); font: 500 17px/1 var(--ud-display); letter-spacing: -0.015em; cursor: pointer;
+  transition: border-color .3s cubic-bezier(.16,1,.3,1), color .3s cubic-bezier(.16,1,.3,1);
 }
+.ud-line--main { border-bottom: 2px solid var(--ud-accent); }
+.ud-line--danger { color: var(--ud-danger); border-bottom-color: var(--ud-danger); }
+.ud-line:disabled { opacity: .42; cursor: default; }
+@media (hover: hover) { .ud-line:not(:disabled):hover { color: var(--ud-accent); border-bottom-color: var(--ud-accent); } }
+.ud-line:focus-visible, .ud-link:focus-visible { outline: 2px solid var(--ud-accent); outline-offset: 4px; }
+.ud-link { background: none; border: 0; padding: 0; color: rgba(var(--ud-fg-rgb), 0.7); font: 500 15px/1.4 var(--ud-font); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.ud-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; }
 
-/* ── Contenido ───────────────────────────────── */
-.ud-content {
-    padding: clamp(32px, 6vh, 72px) var(--ud-gut);
-}
+/* Alta al club */
+.ud-join { display: grid; gap: 16px; justify-items: start; }
+.ud-perks { margin: 0; padding: 0; list-style: none; display: grid; }
+.ud-perks li { padding: 12px 0; border-top: 1px solid rgba(var(--ud-fg-rgb), 0.12); font: 500 17px/1.4 var(--ud-font); }
+.ud-perks li::before { content: ""; display: inline-block; width: 18px; height: 1px; margin-right: 12px; vertical-align: middle; background: var(--ud-accent); }
+.ud-check { display: flex; gap: 12px; align-items: flex-start; font: 400 15px/1.5 var(--ud-font); color: rgba(var(--ud-fg-rgb), 0.82); cursor: pointer; }
+.ud-check input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--ud-accent); flex: none; }
+.ud-check a { color: var(--ud-fg); text-underline-offset: 3px; }
 
-.ud-empty {
-    padding-top: clamp(24px, 8vh, 96px);
-}
+/* Tarjeta: sellos y puntos */
+.ud-card { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 40px; }
+.ud-card-row { display: grid; gap: 10px; padding: 18px 0; border-top: 1px solid rgba(var(--ud-fg-rgb), 0.12); align-content: start; }
+.ud-stamps { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ud-stamp { width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid rgba(var(--ud-fg-rgb), 0.32); transition: background .5s cubic-bezier(.16,1,.3,1); }
+.ud-stamp--on { border-color: var(--ud-accent); background: var(--ud-accent); }
 
-.ud-label {
-    margin: 0 0 20px;
-    font: 500 14px / 1.3 var(--ud-font);
-    color: rgba(var(--ud-fg-rgb), 0.64);
-}
+/* QR del club: fondo blanco para que la cámara lo lea siempre */
+.ud-qr { display: grid; gap: 12px; justify-items: start; padding: 22px 0; border-top: 1px solid rgba(var(--ud-fg-rgb), 0.12); }
+.ud-qr-img { width: min(100%, 260px); height: auto; background: #fff; padding: 10px; border-radius: 4px; image-rendering: pixelated; }
+.ud-qr-code { margin: 0; font: 600 30px/1 var(--ud-display); letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
 
-.ud-label-num {
-    color: var(--ud-accent);
-    font-variant-numeric: tabular-nums;
-}
+.ud-leave { display: grid; gap: 8px; justify-items: start; padding: 18px 0 0; border-top: 1px solid rgba(var(--ud-fg-rgb), 0.12); margin-top: 6px; }
+.ud-confirm { display: grid; gap: 14px; max-width: 520px; padding-left: 14px; border-left: 2px solid var(--ud-danger); }
 
-.ud-label-slash {
-    margin: 0 0.45em;
-    color: rgba(var(--ud-fg-rgb), 0.3);
-}
+/* Tu cuenta (dentro de Mis datos): contraseña, mails y borrar */
+.ud-account { display: grid; gap: 18px; margin-top: 44px; padding-top: 32px; border-top: 1px solid rgba(var(--ud-fg-rgb), 0.14); }
+.ud-subtitle--small { margin: 0; font-size: clamp(20px, 1.8vw, 26px); }
+.ud-danger-zone { display: grid; gap: 18px; padding-top: 22px; border-top: 1px solid rgba(var(--ud-fg-rgb), 0.12); }
 
-.ud-title {
-    margin: 0;
-    font: 500 clamp(56px, min(12vw, 20vh), 180px) / 0.88 var(--ud-display);
-    letter-spacing: -0.05em;
-}
+/* Cupones */
+.ud-coupons { margin: 14px 0 0; padding: 0; list-style: none; }
+.ud-coupon { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 20px; padding: 16px 0; border-top: 1px solid rgba(var(--ud-fg-rgb), 0.12); }
+.ud-coupon p { margin: 0; }
+.ud-coupon-benefit { font: 500 19px/1.3 var(--ud-display); letter-spacing: -0.015em; }
+.ud-coupon-status { font: 500 14px/1.3 var(--ud-font); color: var(--ud-accent); white-space: nowrap; }
+.ud-coupon--redeemed, .ud-coupon--expired, .ud-coupon--revoked { opacity: 0.55; }
+.ud-coupon--redeemed .ud-coupon-status, .ud-coupon--expired .ud-coupon-status, .ud-coupon--revoked .ud-coupon-status { color: rgba(var(--ud-fg-rgb), 0.7); }
+.ud-past { margin-top: 18px; }
+.ud-past summary { list-style: none; }
+.ud-past summary::-webkit-details-marker { display: none; }
 
-@media (max-width: 1180px) {
-    .ud-page {
-        padding-top: 62px;
-    }
-}
-
-/* ── Email de la cuenta ──────────────────────── */
-.ud-account {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin: clamp(20px, 3vh, 32px) 0 0;
-    font: 500 clamp(16px, 1.2vw, 18px) / 1.3 var(--ud-font);
-    color: rgba(var(--ud-fg-rgb), 0.64);
-    overflow-wrap: anywhere;
-}
-
-.ud-account-dash {
-    flex: none;
-    width: 28px;
-    height: 1px;
-    background: var(--ud-accent);
-}
+@media (prefers-reduced-motion: reduce) { .ud-line, .ud-stamp, .ud-tab, .ud-tab::after { transition: none; } }

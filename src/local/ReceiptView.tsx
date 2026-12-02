@@ -64,6 +64,12 @@ export function ReceiptView({ receipt, printed, onClose }: { receipt: Receipt; p
                     </ul>
 
                     <dl className="lc-rc-totals">
+                        {r.discount && (
+                            <>
+                                <div><dt>Subtotal</dt><dd>{m(r.subtotalCents ?? r.totalCents + r.discount.amountCents)}</dd></div>
+                                <div><dt>{r.discount.label}{r.clubName ? ` · ${r.clubName}` : ""}</dt><dd>−{m(r.discount.amountCents)}</dd></div>
+                            </>
+                        )}
                         <div className="lc-rc-total"><dt>Total</dt><dd>{m(r.totalCents)}</dd></div>
                         {r.payments.map((p, i) => <div key={i}><dt>Pagado · {PAY_LABELS[p.method]}</dt><dd>−{m(p.amountCents)}</dd></div>)}
                         {r.paidCents > 0 && <div className="lc-rc-total"><dt>Resta</dt><dd>{m(r.dueCents)}</dd></div>}

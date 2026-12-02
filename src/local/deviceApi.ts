@@ -144,9 +144,8 @@ export function messageFor(err: unknown): string {
         case "VOID_BELOW_PAID": return "No se puede anular: el total quedaría por debajo de lo ya cobrado.";
         case "ALREADY_VOIDED": return "Esa línea ya estaba anulada.";
         case "INVALID_QTY": return `Solo quedan ${err.data.remaining} sin anular.`;
-        case "DUPLICATE_OPERATION": return "Esa operación ya se registró.";
         case "NOTHING_CHANGED": return "No se pudo marcar: esa línea está en espera, anulada o ya cambió. Recargá la mesa.";
-        case "MODULE_REQUIRED": return "Este restaurante no tiene el módulo de sala.";
+        case "MODULE_REQUIRED": return err.data.module === "fidelizacion" ? "Este restaurante no tiene el club de fidelización." : "Este restaurante no tiene el módulo de sala.";
         case "FORBIDDEN": return "Tu rol no puede hacer esto.";
         case "PRICE_BELOW_PAID": return "No se puede: la cuenta quedaría por debajo de lo ya cobrado.";
         case "MOVE_BELOW_PAID": return "No se puede mover: esa parte ya está cobrada (la cuenta quedaría por debajo de lo abonado).";
@@ -155,6 +154,17 @@ export function messageFor(err: unknown): string {
         case "TARGET_HAS_ITEMS": case "TARGET_OPEN_EMPTY": return "La mesa destino cambió mientras tanto. Volvé a elegirla para ver cómo queda.";
         case "BILL_PENDING": return "Esa mesa tiene el recibo impreso y no pagó nada.";
         case "NOTHING_TO_PRINT": return "La mesa todavía no tiene consumo para el recibo.";
+        case "STRIPE_DISABLED": return "Los cobros con QR no están configurados en este local (falta Stripe).";
+        case "STRIPE_ERROR": return "Stripe no respondió. Probá de nuevo en un momento.";
+        case "AMOUNT_TOO_SMALL": return "El importe es muy chico para cobrar con Stripe (mínimo 0,50).";
+        case "PAYMENT_PENDING": return "Hay un cobro con QR esperando pago en esta mesa: cancelalo o esperá a que se pague.";
+        case "NOT_PENDING": return "Ese QR ya no está pendiente (se pagó, venció o se canceló).";
+        case "REFUND_EXCEEDS": return "No se puede devolver más de lo cobrado.";
+        case "NOT_REFUNDABLE": return "Ese cobro no se puede devolver (no está cobrado).";
+        case "ALREADY_REFUNDED": return "Ese cobro ya se devolvió entero.";
+        case "PAYMENT_CHANGED": return "El cobro cambió mientras tanto (otra devolución). Revisalo y probá de nuevo.";
+        case "TOO_MANY_REFUNDS": return "Ese cobro ya tiene demasiadas devoluciones.";
+        case "DUPLICATE_OPERATION": return "Esa operación ya se registró.";
         case "RESERVATION_CONFLICT": {
             const c = Array.isArray(err.data.conflicts) ? (err.data.conflicts as { tables: string[]; from: string; to: string }[])[0] : null;
             return c ? `Choca con otra reserva de la mesa ${c.tables.join(", ")} (${c.from}–${c.to}). Entre reservas tiene que haber al menos ${err.data.gapMin ?? 30} min.` : "Choca con otra reserva de esa mesa.";
@@ -170,6 +180,28 @@ export function messageFor(err: unknown): string {
         case "RESERVATION_MENU_UNAVAILABLE": return "Esa mesa no tiene ese menú especial.";
         case "SPECIAL_NEEDS_DESK": return "El menú especial solo lo quita Caja o el dueño.";
         case "SPECIAL_NOT_MOVABLE": return "El menú especial no se mueve de mesa.";
+        // ── Club de fidelización ──
+        case "CLUB_TOKEN_INVALID": return "QR o código inválido o vencido (dura 2 minutos y sirve una vez). Pedile al cliente que genere otro.";
+        case "CLUB_LINK_LOCKED": return `Demasiados códigos incorrectos desde este equipo. Probá en ${err.data.retryAfterMinutes ?? 15} min.`;
+        case "CLUB_ALREADY_LINKED": return `La mesa ya está a nombre de ${typeof err.data.name === "string" ? err.data.name : "otro cliente"}. Desvinculalo primero.`;
+        case "CLUB_NOT_LINKED": return "Primero escaneá el QR del cliente.";
+        case "DISCOUNT_ALREADY_APPLIED": return "La cuenta ya tiene un descuento: no son acumulables. Quitá el actual para usar otro.";
+        case "DISCOUNT_AFTER_PAYMENT": return "Los descuentos se aplican antes del primer cobro.";
+        case "DISCOUNT_APPLIED": return "La cuenta tiene un descuento del club: quitalo antes de anular, mover o cambiar precios.";
+        case "DISCOUNT_NEEDS_DESK": return "Con algo ya cobrado, el descuento lo quita Caja o el dueño.";
+        case "NOTHING_TO_DISCOUNT": return "La mesa todavía no tiene consumo.";
+        case "OTHER_DISCOUNT": return "La cuenta ya tiene un precio rebajado como descuento o invitación: no se acumula con el club.";
+        case "MIN_SPEND": return `El cupón pide un consumo mínimo de ${((Number(err.data.minSpendCents) || 0) / 100).toFixed(2).replace(".", ",")}.`;
+        case "ITEM_NOT_IN_ORDER": return `${typeof err.data.itemName === "string" && err.data.itemName ? err.data.itemName : "El producto del cupón"} tiene que estar en la cuenta. El cupón no se usó.`;
+        case "COUPON_NOT_ACTIVE": return "Ese cupón ya se usó, está aplicado en otra mesa o fue anulado.";
+        case "COUPON_EXPIRED": return "Ese cupón está vencido.";
+        case "COUPON_ONLINE_ONLY": return "Ese cupón es solo para pedidos online.";
+        case "DISCOUNT_ZERO": return "Ese cupón no descuenta nada en esta cuenta.";
+        case "POINTS_DISABLED": return "El canje de puntos no está activo.";
+        case "POINTS_BELOW_MIN": return `Hacen falta al menos ${err.data.minRedeemPoints ?? ""} puntos para canjear.`;
+        case "POINTS_ZERO": return "No hay puntos para canjear en esta cuenta.";
+        case "POINTS_CHANGED": return "Los puntos del cliente cambiaron. Probá de nuevo.";
+        case "NO_DISCOUNT": return "La cuenta no tiene descuento.";
     }
     return "No se pudo completar. Probá de nuevo.";
 }
@@ -197,14 +229,40 @@ export interface MenuSet {
     availableNow: boolean; steps: MenuSetStep[];
 }
 export interface DeviceMenu { currency: string; languages: string[]; categories: { id: string; names: I18n }[]; items: MenuItem[]; sets: MenuSet[] }
-export interface Payment { id: string; method: PayMethod; amountCents: number; tipCents: number; at: string; by: string }
+export interface Payment { id: string; method: PayMethod; amountCents: number; tipCents: number; at: string; by: string; paymentId?: string | null; refundedCents?: number }
 export interface TableSession {
     id: string; tableKey: string; tableLabel: string; guests: number; totalCents: number; paidCents: number; tipCents: number;
     openedAt: string; openedBy: string; payments?: Payment[];
+    pendingCents?: number; // QR de Stripe esperando pago (reservado: no se puede cobrar dos veces)
     billRequest?: { method: PayMethod | null; at: string; by: string; printCount?: number } | null;
     touchedAt?: string | null; idleReleaseMs?: number; // mesa vacía: se libera sola pasado este tiempo
     openedById?: string | null;
     reservationId?: string | null; // reserva sentada en esta mesa
+    // Club: cliente vinculado y descuento (totalCents ya viene con el descuento restado)
+    club?: { name: string; linkedBy: string } | null;
+    discount?: TableDiscount | null;
+    grossCents?: number;
+}
+export interface TableDiscount { kind: "coupon" | "points"; label: string; amountCents: number; points: number; by: string }
+
+// ── Club de fidelización ────────────────────────────────────────────────────
+export interface ClubConfig { enabled: boolean; name?: string; stamps?: { target: number; minSpendCents: number } | null; points?: boolean; coupons?: boolean }
+export interface ClubCoupon {
+    id: string; source: "welcome" | "birthday" | "winback" | "stamps"; type: "percent" | "fixed" | "item";
+    percent: number | null; capCents: number | null; fixedCents: number | null; itemName: string; minSpendCents: number;
+    status: "active" | "reserved" | "redeemed" | "expired" | "revoked"; code: string; expiresAt: string | null;
+}
+export interface ClubCard {
+    name: string;
+    stamps: { count: number; target: number; minSpendCents: number; stampedToday: boolean } | null;
+    points: { balance: number; valueCents: number; minRedeemPoints: number; usableCents: number; usablePoints: number } | null;
+    coupons: ClubCoupon[];
+}
+export const COUPON_SOURCES: Record<ClubCoupon["source"], string> = { welcome: "Bienvenida", birthday: "Cumpleaños", winback: "Te extrañamos", stamps: "Premio de sellos" };
+export function couponBenefit(c: Pick<ClubCoupon, "type" | "percent" | "capCents" | "fixedCents" | "itemName">, currency: string) {
+    if (c.type === "item") return `${c.itemName || "Producto"} de regalo`;
+    if (c.type === "fixed") return `${money(c.fixedCents ?? 0, currency)} de descuento`;
+    return `${c.percent ?? 0}% de descuento${c.capCents ? ` (hasta ${money(c.capCents, currency)})` : ""}`;
 }
 
 // ── Reservas ────────────────────────────────────────────────────────────────
@@ -293,6 +351,7 @@ export interface Receipt {
     restaurant: string; legalName: string; branch: string; address: string; timezone: string; currency: string;
     table: string; guests: number; openedAt: string; printedAt: string; printedBy: string; printCount: number; copy: boolean;
     lines: ReceiptLine[]; totalCents: number; paidCents: number; dueCents: number;
+    subtotalCents?: number; discount?: { label: string; amountCents: number } | null; clubName?: string;
     payments: { method: PayMethod; amountCents: number }[];
 }
 
@@ -306,7 +365,27 @@ export const PRICE_REASONS: { code: string; label: string }[] = [
     { code: "otro", label: "Otro" },
 ];
 export type PayMethod = "cash" | "card" | "qr" | "other";
-export const PAY_LABELS: Record<PayMethod, string> = { cash: "Efectivo", card: "Tarjeta", qr: "QR", other: "Otro" };
+export const PAY_LABELS: Record<PayMethod, string> = { cash: "Efectivo", card: "Tarjeta (datáfono)", qr: "QR Stripe", other: "Otro" };
+
+// ── Registro de cobros (Payment) ────────────────────────────────────────────
+export type PaymentStatus = "pending" | "succeeded" | "failed" | "expired" | "cancelled" | "review";
+export const PAYMENT_STATUS: Record<PaymentStatus, string> = {
+    pending: "Esperando pago", succeeded: "Cobrado", failed: "No se cobró", expired: "QR vencido", cancelled: "Cancelado", review: "A revisar (devuelto)",
+};
+export type RefundReason = "cliente" | "error" | "duplicado" | "anulacion" | "producto" | "otro";
+export const REFUND_REASONS: Record<RefundReason, string> = {
+    cliente: "Lo pidió el cliente", error: "Error al cobrar", duplicado: "Cobro duplicado", anulacion: "Anulación", producto: "Problema con el producto", otro: "Otro",
+};
+export const REFUND_STATUS: Record<string, string> = { pending: "en curso", succeeded: "devuelto", failed: "falló", cancelled: "cancelada" };
+export interface LedgerRefund { id: string; amountCents: number; reason: RefundReason; note: string; status: string; by: string; at: string; doneAt: string | null }
+export interface LedgerPayment {
+    id: string; method: PayMethod; provider: "manual" | "stripe"; status: PaymentStatus;
+    amountCents: number; tipCents: number; refundedCents: number; refundableCents: number;
+    tableKey: string; tableLabel: string; reference: string; by: string; at: string; paidAt: string | null; sessionId: string;
+    closed: boolean; disputed: boolean; lastError: string | null;
+    qr: { url: string; expiresAt: string } | null;
+    refunds: LedgerRefund[];
+}
 
 // Línea de la vista previa: solo vive en este equipo hasta que se envía
 export interface DraftLine {

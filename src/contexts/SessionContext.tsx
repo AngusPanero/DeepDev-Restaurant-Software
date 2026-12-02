@@ -36,7 +36,8 @@ interface ProviderProps {
 }
 
 interface SessionContextType {
-    handleRegister: (email: string, password: string, acceptedLegal: boolean, loginOpen: any, registerOpen: any) => Promise<void>;
+    // turnstileToken: el del widget de Cloudflare del formulario (el back lo valida y sin él no crea la cuenta)
+    handleRegister: (email: string, password: string, acceptedLegal: boolean, loginOpen: any, registerOpen: any, turnstileToken?: string) => Promise<boolean>;
     // pin: solo para cuentas admin, cuando /login lo pidió (segundo factor)
     handleLogin: (email: string, password: string, pin?: string) => Promise<boolean | undefined>;
     handleLogout: () => Promise<void>;
@@ -121,14 +122,16 @@ export const SessionProvider = ({ children }: ProviderProps) => {
     }, [user, navigate]);
 
     // Register
-    const handleRegister = async (email: string, password: string, acceptedLegal: boolean, loginOpen: React.Dispatch<React.SetStateAction<boolean>>, registerOpen: React.Dispatch<React.SetStateAction<boolean>>) => {
+    // Devuelve true si se creó (o si ya existía: el back responde igual). Con false el
+    // formulario tiene que pedir un captcha nuevo: cada token de Turnstile sirve una vez.
+    const handleRegister = async (email: string, password: string, acceptedLegal: boolean, loginOpen: React.Dispatch<React.SetStateAction<boolean>>, registerOpen: React.Dispatch<React.SetStateAction<boolean>>, turnstileToken?: string): Promise<boolean> => {
         try {
             setError(null)
             setErrorIsInfo(false)
             setLoading(true)
             // El idioma viaja para que el mail de verificación llegue en el mismo idioma.
             // acceptedLegal: el servidor lo exige y guarda la constancia (LegalConsent)
-            const response = await axios.post(`${import.meta.env.VITE_API_URL}/register`, { email, password, acceptedLegal, language })
+            const response = await axios.post(`${import.meta.env.VITE_API_URL}/register`, { email, password, acceptedLegal, language, turnstileToken })
             if(response.status === 201){
                 registerOpen(false)
                 loginOpen(true)
@@ -137,21 +140,29 @@ export const SessionProvider = ({ children }: ProviderProps) => {
                 // si ya tenía cuenta, le llega un mail para verificar o restablecer la contraseña.
                 setErrorIsInfo(true)
                 setError(tx.registerCreatedSent)
+                return true
             }
+            return false
         } catch (error: any) {
             if(error.response?.data?.code === "auth/legal-required"){
                 setError(tx.registerLegalRequired)
-                return
+                return false
+            }
+            if(error.response?.data?.code === "auth/captcha-failed"){
+                // TODO (Angus): sumar "registerCaptcha" a los textos de sesión de los 4 idiomas
+                setError("No pudimos verificar que no sos un robot. Probá de nuevo.")
+                return false
             }
             if(error.response?.status === 400){
                 setError(tx.registerInvalid)
-                return
+                return false
             }
             if(error.response?.status === 429){
                 setError(tx.registerTooMany)
-                return
+                return false
             }
             setError(tx.registerError)
+            return false
         } finally {
             setLoading(false)
         }

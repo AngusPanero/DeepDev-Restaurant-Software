@@ -1,23 +1,22 @@
 import { Fragment, useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import axios from "axios";
 import { UseTheme } from "../contexts/ThemeContext";
-import { UseLanguage, detectLocale } from "../contexts/LanguageContext";
-import { PLACEHOLDERS, RUTA_COOKIES, RUTA_PRIVACIDAD, RUTA_TERMINOS, esPendiente } from "./legalInfo";
+import { UseLanguage } from "../contexts/LanguageContext";
+import { PAIS, PLACEHOLDERS, RUTA_COOKIES, RUTA_PRIVACIDAD, RUTA_TERMINOS, TITULAR, esPendiente } from "./legalInfo";
 import "./politicasPrivacidad.css";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    LEGAL PAGE — layout común de Términos, Privacidad y Cookies
-   - Selector de país (Argentina · España · Suiza) dentro de cada página.
-     Se recuerda en el navegador y se puede linkear con ?pais=ES.
+   - Un restaurante = un país: se muestra solo el de PAIS (legalInfo.ts).
+     Cada sección junta lo común ("all") con lo del país (ES o CH).
    - Cada documento trae su versión y su fecha; se muestran arriba.
-   - Los textos viven en cada documento, en es / en / de. es-AR y es-ES
-     comparten el texto (está redactado en forma impersonal).
+   - Los textos viven en cada documento, en es / en / de (impersonales).
    - Dentro de los textos: **negrita**, [texto](/ruta o https://…) y {clave}
      para los datos de legalInfo.ts (si siguen PENDIENTE, se resaltan).
    ═══════════════════════════════════════════════════════════════════════════ */
 
-export type Country = "AR" | "ES" | "CH";
+export type Country = "ES" | "CH";
 export type LegalLang = "es" | "en" | "de";
 export type LegalDocKey = "terms" | "privacy" | "cookies";
 
@@ -33,8 +32,7 @@ export type Block =
 export interface LegalSection {
     id: string;
     title: string;
-    all?: Block[];       // se muestra en los tres países
-    AR?: Block[];        // solo Argentina
+    all?: Block[];       // se muestra en los dos países
     ES?: Block[];        // solo España
     CH?: Block[];        // solo Suiza
 }
@@ -46,8 +44,7 @@ export interface LegalDoc {
     sections: LegalSection[];
 }
 
-export const COUNTRIES: Country[] = ["AR", "ES", "CH"];
-const COUNTRY_KEY = "dd_legal_country";
+export const COUNTRIES: Country[] = ["ES", "CH"];
 
 export const legalLang = (language: string): LegalLang =>
     language.toLowerCase().startsWith("de") ? "de" : language.toLowerCase().startsWith("es") ? "es" : "en";
@@ -56,7 +53,6 @@ export const legalLang = (language: string): LegalLang =>
 const CHROME: Record<LegalLang, {
     countryLabel: string;
     countries: Record<Country, string>;
-    showing: string;
     fiscal: string;
     toc: string;
     updated: string;
@@ -68,9 +64,8 @@ const CHROME: Record<LegalLang, {
 }> = {
     es: {
         countryLabel: "Normativa aplicable",
-        countries: { AR: "Argentina", ES: "España", CH: "Suiza" },
-        showing: "Estás viendo la versión para {country}. Las cláusulas comunes rigen en los tres países.",
-        fiscal: "Sede fiscal y tributaria de DeepDev Studio: España",
+        countries: { ES: "España", CH: "Suiza" },
+        fiscal: "Titular",
         toc: "Índice",
         updated: "Última actualización",
         version: "Versión",
@@ -90,9 +85,8 @@ const CHROME: Record<LegalLang, {
     },
     en: {
         countryLabel: "Applicable law",
-        countries: { AR: "Argentina", ES: "Spain", CH: "Switzerland" },
-        showing: "You're viewing the version for {country}. Common clauses apply in all three countries.",
-        fiscal: "DeepDev Studio's tax residence: Spain",
+        countries: { ES: "Spain", CH: "Switzerland" },
+        fiscal: "Owner",
         toc: "Contents",
         updated: "Last updated",
         version: "Version",
@@ -112,9 +106,8 @@ const CHROME: Record<LegalLang, {
     },
     de: {
         countryLabel: "Anwendbares Recht",
-        countries: { AR: "Argentinien", ES: "Spanien", CH: "Schweiz" },
-        showing: "Sie sehen die Fassung für {country}. Die allgemeinen Bestimmungen gelten in allen drei Ländern.",
-        fiscal: "Steuersitz von DeepDev Studio: Spanien",
+        countries: { ES: "Spanien", CH: "Schweiz" },
+        fiscal: "Inhaberin",
         toc: "Inhalt",
         updated: "Letzte Aktualisierung",
         version: "Version",
@@ -220,23 +213,6 @@ function Blocks({ blocks, pendingLabel }: { blocks: Block[]; pendingLabel: strin
     );
 }
 
-// País inicial: ?pais= → elegido antes → zona horaria / idioma del navegador
-function initialCountry(param: string | null, language: string): Country {
-    const up = (param || "").toUpperCase();
-    if (COUNTRIES.includes(up as Country)) return up as Country;
-    try {
-        const stored = localStorage.getItem(COUNTRY_KEY);
-        if (COUNTRIES.includes(stored as Country)) return stored as Country;
-    } catch {
-        /* sin storage */
-    }
-    const detected = detectLocale().country;
-    if (COUNTRIES.includes(detected as Country)) return detected as Country;
-    if (language === "es-AR") return "AR";
-    if (language.startsWith("de")) return "CH";
-    return "ES";
-}
-
 const formatDay = (iso: string, language: string) => {
     try {
         return new Intl.DateTimeFormat(language, { dateStyle: "long" }).format(new Date(`${iso}T12:00:00`));
@@ -257,24 +233,14 @@ export default function LegalPage({ docKey, docs, version, updated, footer }: {
 }) {
     const { theme } = UseTheme();
     const { language } = UseLanguage();
-    const [params, setParams] = useSearchParams();
     const lang = legalLang(language);
     const doc = docs[lang];
     const ui = CHROME[lang];
-    const [country, setCountry] = useState<Country>(() => initialCountry(params.get("pais"), language));
-    const groupId = useId();
+    const country: Country = PAIS;
 
     useEffect(() => {
         if (!window.location.hash) window.scrollTo(0, 0);
     }, []);
-
-    const choose = (c: Country) => {
-        setCountry(c);
-        try { localStorage.setItem(COUNTRY_KEY, c); } catch { /* sin storage */ }
-        const next = new URLSearchParams(params);
-        next.set("pais", c);
-        setParams(next, { replace: true });
-    };
 
     // Solo las secciones con contenido para el país elegido
     const sections = useMemo(
@@ -299,28 +265,11 @@ export default function LegalPage({ docKey, docs, version, updated, footer }: {
                 <p className="lp-meta">
                     <span>{ui.updated}: {formatDay(updated, language)}</span>
                     <span>{ui.version} {version}</span>
-                    <span className="lp-meta-fiscal">{ui.fiscal}</span>
+                    <span>{ui.countryLabel}: {ui.countries[country]}</span>
+                    <span className="lp-meta-fiscal">
+                        {ui.fiscal}: {esPendiente(TITULAR.razonSocial) ? <mark className="lp-pending" title={ui.pending}>{TITULAR.razonSocial}</mark> : TITULAR.razonSocial}
+                    </span>
                 </p>
-
-                <div className="lp-country">
-                    <span className="lp-country-label" id={`${groupId}-c`}>{ui.countryLabel}</span>
-                    <div className="lp-country-row" role="radiogroup" aria-labelledby={`${groupId}-c`}>
-                        {COUNTRIES.map((c) => (
-                            <button
-                                key={c}
-                                type="button"
-                                role="radio"
-                                aria-checked={country === c}
-                                className={`lp-country-opt ${country === c ? "is-on" : ""}`}
-                                onClick={() => choose(c)}
-                            >
-                                <span className="lp-country-tag">{c}</span>
-                                {ui.countries[c]}
-                            </button>
-                        ))}
-                    </div>
-                    <p className="lp-country-note" aria-live="polite">{ui.showing.replace("{country}", ui.countries[country])}</p>
-                </div>
             </header>
 
             <div className="lp-layout">
@@ -340,7 +289,7 @@ export default function LegalPage({ docKey, docs, version, updated, footer }: {
                     <ul className="lp-toc-list">
                         {(Object.keys(DOC_ROUTES) as LegalDocKey[]).filter((k) => k !== docKey).map((k) => (
                             <li key={k}>
-                                <Link to={`${DOC_ROUTES[k]}?pais=${country}`} className="lp-toc-link">
+                                <Link to={DOC_ROUTES[k]} className="lp-toc-link">
                                     <span className="lp-toc-num">↗</span>
                                     <span>{ui.docs[k]}</span>
                                 </Link>

@@ -151,3 +151,41 @@
 /* Cocina avisó que no hay: hay que anularlo o cambiarlo */
 .lc-tp-nostock { color: var(--st-parcial, #F2795A); font-weight: 600; }
 .lc-tp-line--nostock { box-shadow: inset 2px 0 0 var(--st-parcial, #F2795A); padding-left: 10px; }
+
+/* ── Club de fidelización ────────────────────────────────────────────────────
+   Sin cajas: líneas finas, sellos como círculos de contorno (llenos = ganados)
+   y el descuento con una raya de acento a la izquierda. */
+.lc-tp-discount { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; margin: 0 0 6px; font: 500 14px/1.4 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.72); }
+.lc-tp-discount span:last-child { color: var(--st-pagada, #3FC28F); }
+.lc-club-bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; padding: 4px 0 12px; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.12); margin-bottom: 12px; }
+.lc-tp-close-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; }
+.lc-club-btn { white-space: nowrap; }
+.lc-club { display: grid; gap: 18px; padding-bottom: 8px; }
+.lc-club-link { display: grid; gap: 14px; }
+.lc-club-cam { position: relative; display: grid; gap: 8px; justify-items: center; }
+.lc-club-video { width: min(100%, 360px); aspect-ratio: 1; object-fit: cover; background: rgba(var(--lc-fg-rgb), 0.06); border-radius: 4px; }
+.lc-club-frame { position: absolute; top: 0; width: min(100%, 360px); aspect-ratio: 1; pointer-events: none;
+  background:
+    linear-gradient(var(--lc-accent), var(--lc-accent)) top left / 28px 2px no-repeat, linear-gradient(var(--lc-accent), var(--lc-accent)) top left / 2px 28px no-repeat,
+    linear-gradient(var(--lc-accent), var(--lc-accent)) top right / 28px 2px no-repeat, linear-gradient(var(--lc-accent), var(--lc-accent)) top right / 2px 28px no-repeat,
+    linear-gradient(var(--lc-accent), var(--lc-accent)) bottom left / 28px 2px no-repeat, linear-gradient(var(--lc-accent), var(--lc-accent)) bottom left / 2px 28px no-repeat,
+    linear-gradient(var(--lc-accent), var(--lc-accent)) bottom right / 28px 2px no-repeat, linear-gradient(var(--lc-accent), var(--lc-accent)) bottom right / 2px 28px no-repeat; }
+.lc-club-code { display: grid; gap: 6px; }
+.lc-club-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+.lc-club-input { flex: 1 1 160px; min-width: 0; padding: 8px 0; border: 0; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.28); background: none; color: var(--lc-fg);
+  font: 500 22px/1.2 var(--lc-font); letter-spacing: 0.08em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.lc-club-input:focus { outline: none; border-bottom-color: var(--lc-accent); }
+.lc-club-head { display: grid; gap: 2px; padding-bottom: 10px; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.12); }
+.lc-club-name { margin: 0; font: 600 24px/1.1 var(--lc-font); color: var(--lc-fg); letter-spacing: -0.01em; }
+.lc-club-block { display: grid; gap: 8px; }
+.lc-club-stamps { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.lc-club-stamp { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid rgba(var(--lc-fg-rgb), 0.35); }
+.lc-club-stamp--on { border-color: var(--lc-accent); background: var(--lc-accent); }
+.lc-club-coupons { display: grid; margin: 0; padding: 0; list-style: none; }
+.lc-club-coupon { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; padding: 12px 0; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.12); }
+.lc-club-coupon p { margin: 0; }
+.lc-club-benefit { font: 600 16px/1.3 var(--lc-font); color: var(--lc-fg); }
+.lc-club-discount { display: grid; gap: 6px; padding: 6px 0 6px 14px; border-left: 2px solid var(--st-pagada, #3FC28F); }
+.lc-club-discount p { margin: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.lc-club-unlink { justify-self: start; }
+@media (hover: none) and (pointer: coarse) { .lc-club-input { font-size: 22px; } }

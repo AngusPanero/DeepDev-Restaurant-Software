@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { OrderComposer } from "./OrderComposer";
-import { PaymentForm } from "./PaymentForm";
+import { PaymentForm, PaymentsList, QrView } from "./PaymentForm";
 import { MoveForm, type MovePreselect } from "./MoveForm";
 import type { SavedDraft } from "./useDrafts";
 import { ReceiptView } from "./ReceiptView";
 import { PinModal } from "./PinModal";
+import { ClubPanel, loadClubConfig } from "./ClubPanel";
 import { PriceForm } from "../encargado/PriceForm";
 import { SignerField, signerBody, signerReady, type SignerValue } from "../encargado/SignerField";
-import { DeviceError, PAY_LABELS, TABLE_STATES, VOID_REASONS, activeQty, durationText, hhmm, messageFor, minutesUntil, money, nextReservation, opId, signedFetch, tableState, type DeviceMenu, type DraftLine, type Order, type OrderLine, type PlanReservation, type Receipt, type Signer, type TableSession, type TableSpecial } from "./deviceApi";
+import { DeviceError, PAY_LABELS, TABLE_STATES, VOID_REASONS, activeQty, durationText, hhmm, messageFor, minutesUntil, money, nextReservation, opId, signedFetch, tableState, type DeviceMenu, type ClubConfig, type DraftLine, type LedgerPayment, type Order, type OrderLine, type PlanReservation, type Receipt, type Signer, type TableSession, type TableSpecial } from "./deviceApi";
 import type { PickedTable } from "./FloorView";
 import "./tablePanel.css";
 
@@ -162,9 +163,12 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     };
     // Cerrar con la clave del modal (si falla, el error queda en el modal)
     const close = async (pin: string) => {
-        await signedFetch(keys, "POST", `/device/tables/${tk}/close`, { pin });
+        const d = await signedFetch<{ club?: { stamp: boolean; points: number } | null }>(keys, "POST", `/device/tables/${tk}/close`, { pin });
         setClosing(false);
-        setOk(`Mesa ${table.label} cerrada y guardada.`);
+        setClubOpen(false);
+        // Lo que sumó el club lo decide el servidor con lo cobrado (acá solo se informa)
+        const club = d.club ? [d.club.stamp ? "+1 visita" : "", d.club.points ? `+${d.club.points} puntos` : ""].filter(Boolean).join(", ") : "";
+        setOk(`Mesa ${table.label} cerrada y guardada.${d.club ? ` Club: ${club || "sin visita nueva (ya vino hoy o no llegó al mínimo)"}.` : ""}`);
         onChanged();
         await load();
     };
@@ -200,7 +204,8 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
         load();
     };
     // Mesa abierta sin nada cargado: se libera a mano o sola a los 3 min
-    const empty = !!session && session.totalCents === 0 && session.paidCents === 0;
+    // Un cupón que cubre todo deja el total en 0, pero la mesa tiene consumo (se cierra, no se libera)
+    const empty = !!session && session.totalCents === 0 && session.paidCents === 0 && !session.discount;
     const neverOrdered = empty && orders.length === 0;
     // Mientras se arma la primera comanda, el equipo avisa que sigue trabajando (no se libera sola en el medio)
     useEffect(() => {
@@ -216,6 +221,33 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     const release = () => act(async () => { await signedFetch(keys, "POST", `/device/tables/${tk}/cancel`, {}); }, `Mesa ${table.label} liberada.`);
 
     const due = session ? Math.max(0, session.totalCents - session.paidCents) : 0;
+    // Club de fidelización (solo si el restaurante compró el módulo y lo configuró)
+    const [clubConfig, setClubConfig] = useState<ClubConfig | null>(null);
+    const [clubOpen, setClubOpen] = useState(false);
+    useEffect(() => { loadClubConfig(keys).then(setClubConfig).catch(() => setClubConfig({ enabled: false })); }, [keys]);
+    const clubOn = !!clubConfig?.enabled;
+    const clubButton = clubOn && session && (
+        <button type="button" className="lc-line lc-club-btn" onClick={() => setClubOpen(true)}>
+            {session.club ? `${clubConfig?.name ?? "Club"} · ${session.club.name}` : clubConfig?.name ?? "Club"}
+        </button>
+    );
+    const pendingQr = session?.pendingCents ?? 0;
+    // Cobros de la mesa (registro permanente: forma de pago, estado, devoluciones)
+    const [ledger, setLedger] = useState<LedgerPayment[]>([]);
+    const [stripeOn, setStripeOn] = useState(true);
+    // QR recién generado: lo muestra el panel (el formulario de cobro puede desaparecer al reservarse el importe)
+    const [qrOpen, setQrOpen] = useState<LedgerPayment | null>(null);
+    const sessionKey = session ? `${session.id}:${session.paidCents}:${pendingQr}:${session.payments?.length ?? 0}` : "";
+    const loadLedger = useCallback(async () => {
+        if (!session) { setLedger([]); return; }
+        try {
+            const d = await signedFetch<{ payments: LedgerPayment[]; stripe: boolean }>(keys, "GET", `/device/tables/${encodeURIComponent(table.key)}/payments`);
+            setLedger(d.payments || []);
+            setStripeOn(d.stripe !== false);
+        } catch (e) { onError(e); }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [keys, table.key, sessionKey]);
+    useEffect(() => { if (tab === "cobrar") loadLedger(); }, [tab, loadLedger]);
     // Seguimiento de la mesa: qué falta servir y qué está en espera (agrupado por paso del menú)
     const live = orders.flatMap((o) => o.lines).filter((l) => activeQty(l) > 0 && l.kind !== "set");
     const toServe = live.filter((l) => !l.held && !l.served);
@@ -300,6 +332,12 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     );
     const summary = session && (
         <>
+            {session.discount && (
+                <p className="lc-tp-discount">
+                    <span>Subtotal {money(session.grossCents ?? session.totalCents + session.discount.amountCents, currency)}</span>
+                    <span>{session.discount.label} −{money(session.discount.amountCents, currency)}</span>
+                </p>
+            )}
             <dl className="lc-tp-totals">
                 <div><dt>Total</dt><dd>{money(session.totalCents, currency)}</dd></div>
                 <div><dt>Abonado</dt><dd>{money(session.paidCents, currency)}</dd></div>
@@ -393,19 +431,36 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     );
     const cobrar = session && (
         <div className="lc-tp-pay">
-            {(session.payments?.length ?? 0) > 0 && (
-                <ul className="lc-tp-payments">
-                    {session.payments!.map((p) => (
-                        <li key={p.id}><span>{PAY_LABELS[p.method]} · {hhmm(p.at)} · {p.by}</span><span>{money(p.amountCents, currency)}{p.tipCents ? ` + ${money(p.tipCents, currency)} propina` : ""}</span></li>
-                    ))}
-                </ul>
+            {ledger.length > 0
+                ? <PaymentsList keys={keys} payments={ledger} currency={currency} canRefund={!!desk} onError={onError}
+                    onChanged={() => { load(); loadLedger(); onChanged(); }} />
+                : (session.payments?.length ?? 0) > 0 && (
+                    <ul className="lc-tp-payments">
+                        {session.payments!.map((p) => (
+                            <li key={p.id}><span>{PAY_LABELS[p.method]} · {hhmm(p.at)} · {p.by}</span><span>{money(p.amountCents, currency)}{p.tipCents ? ` + ${money(p.tipCents, currency)} propina` : ""}</span></li>
+                        ))}
+                    </ul>
+                )}
+            {/* Club: antes de cobrar se vincula al cliente y se aplica su cupón o sus puntos */}
+            {clubOn && due > 0 && (
+                <div className="lc-club-bar">
+                    {clubButton}
+                    <span className="lc-meta">{session.discount ? "Descuento aplicado (uno por cuenta)." : session.club ? "Cliente vinculado: aplicá su cupón o sus puntos antes de cobrar." : "Si el cliente es del club, escaneá su QR antes de cobrar."}</span>
+                </div>
             )}
-            {due > 0
-                ? <PaymentForm keys={keys} tableKey={table.key} session={session} currency={currency} onError={onError}
+            {qrOpen && <QrView keys={keys} payment={qrOpen} currency={currency} onError={onError}
+                onClose={() => { setQrOpen(null); load(); loadLedger(); }} onFinal={() => { onChanged(); load(); loadLedger(); }} />}
+            {due > 0 && due <= pendingQr && <p className="lc-pay-pending">Lo que resta ({money(due, currency)}) está en un QR esperando pago. Cuando el cliente pague, se suma solo.</p>}
+            {due > pendingQr
+                ? <PaymentForm keys={keys} tableKey={table.key} session={session} currency={currency} onError={onError} stripeOn={stripeOn} onQr={setQrOpen}
                     onPaid={(s, released) => {
                         if (released) {
                             setOk(`Mesa ${table.label} cobrada y liberada.`);
                             setSession(null); setOrders([]);
+                        } else if (!s) {
+                            // QR: el estado lo confirma el servidor; se recarga la mesa y sus cobros
+                            onChanged(); load(); loadLedger();
+                            return;
                         } else {
                             setSession(s);
                             setOk(s.paidCents >= s.totalCents ? "Cobro registrado. La mesa sigue abierta hasta que la cierres." : "Cobro registrado.");
@@ -413,13 +468,16 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
                         onChanged();
                         load();
                     }} />
-                : session.totalCents > 0 && (
+                : due === 0 && (session.totalCents > 0 || !!session.discount) && (
                     <div className="lc-tp-close">
-                        <p className="lc-tp-label">Todo cobrado. Cerrá la mesa para liberarla y guardar la venta.</p>
-                        <button type="button" className="lc-line lc-line--main" disabled={busy} onClick={() => setClosing(true)}>Cerrar mesa</button>
+                        <p className="lc-tp-label">Todo cobrado. Cerrá la mesa para liberarla y guardar la venta.{session.club ? ` La visita y los puntos de ${session.club.name} se suman al cerrar.` : ""}</p>
+                        <div className="lc-tp-close-actions">
+                            <button type="button" className="lc-line lc-line--main" disabled={busy} onClick={() => setClosing(true)}>Cerrar mesa</button>
+                            {clubButton}
+                        </div>
                     </div>
                 )}
-            {session.totalCents === 0 && <p className="lc-meta">La mesa no tiene consumo todavía.</p>}
+            {session.totalCents === 0 && !session.discount && <p className="lc-meta">La mesa no tiene consumo todavía.</p>}
         </div>
     );
     const overlays = (
@@ -434,6 +492,11 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
                     onConfirm={markNoShow} onClose={() => setNoShow(null)} />
             )}
             {receipt && <ReceiptView receipt={receipt.data} printed={receipt.printed} onClose={() => setReceipt(null)} />}
+            {clubOpen && session && clubConfig && (
+                <ClubPanel keys={keys} tableKey={table.key} tableLabel={table.label} currency={currency} config={clubConfig}
+                    paidCents={session.paidCents} pendingCents={pendingQr} desk={!!desk}
+                    onChanged={() => { onChanged(); load(); }} onClose={() => { setClubOpen(false); load(); }} />
+            )}
             {sheet?.kind === "price" && (
                 <PriceForm keys={keys} tk={tk} orderId={sheet.orderId} line={sheet.line} currency={currency}
                     onDone={sheetDone} onClose={() => setSheet(null)} onError={onError} />

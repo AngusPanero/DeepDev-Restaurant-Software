@@ -23,3 +23,37 @@
 .lc-pay-change { margin: 0; font: 500 clamp(20px, 2vw, 26px)/1 var(--lc-display); color: var(--lc-accent); font-variant-numeric: tabular-nums; }
 .lc-pay > .lc-line { justify-self: start; }
 .lc-pay-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 26px; }
+
+/* ── QR de Stripe ────────────────────────────────────────────────────────────
+   El QR va sobre blanco (los lectores lo necesitan con buen contraste). */
+.lc-pay-pending { margin: 0; padding-left: 12px; border-left: 2px solid var(--st-cuenta, var(--lc-accent)); font: 500 14px/1.4 var(--lc-font); color: var(--lc-fg); }
+.lc-qr { display: grid; gap: 14px; justify-items: center; text-align: center; }
+.lc-qr-amount { margin: 0; font: 500 clamp(28px, 4vw, 40px)/1 var(--lc-display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.lc-qr-img { width: min(280px, 72vw); height: auto; aspect-ratio: 1; background: #fff; padding: 10px; border-radius: 4px; image-rendering: pixelated; }
+.lc-qr-state { margin: 0; font: 500 15px/1.4 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.82); font-variant-numeric: tabular-nums; }
+.lc-qr-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 24px; }
+.lc-qr-final { margin: 0; font: 500 clamp(24px, 3vw, 32px)/1.1 var(--lc-display); letter-spacing: -0.03em; }
+.lc-qr-final--succeeded { color: var(--st-pagada, #5BD49A); }
+.lc-qr-final--review, .lc-qr-final--failed { color: var(--st-parcial, #F2795A); }
+
+/* ── Cobros (mesa y día) ─────────────────────────────────────────────────── */
+.lc-paylist { list-style: none; margin: 0; padding: 0; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-paylist-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-paylist-main { display: grid; gap: 2px; min-width: 0; }
+.lc-paylist-title { margin: 0; font: 500 15px/1.35 var(--lc-font); overflow-wrap: anywhere; }
+.lc-paylist-table { font-weight: 600; }
+.lc-paylist-sub { margin: 0; font: 400 13px/1.4 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.72); }
+.lc-paylist-status { font-weight: 600; }
+.lc-paylist-row--succeeded .lc-paylist-status { color: var(--st-pagada, #5BD49A); }
+.lc-paylist-row--pending .lc-paylist-status { color: var(--st-cuenta, var(--lc-accent)); }
+.lc-paylist-row--review .lc-paylist-status, .lc-paylist-row--failed .lc-paylist-status { color: var(--st-parcial, #F2795A); }
+.lc-paylist-row--expired, .lc-paylist-row--cancelled, .lc-paylist-row--failed { opacity: 0.6; }
+.lc-paylist-ref { color: var(--st-parcial, #F2795A); }
+.lc-paylist-refunds { list-style: none; margin: 4px 0 0; padding: 0 0 0 10px; border-left: 1px solid rgba(var(--lc-fg-rgb), 0.14); font: 400 13px/1.45 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.72); }
+.lc-paylist-side { display: grid; justify-items: end; align-content: start; gap: 4px; }
+.lc-paylist-amount { font: 500 17px/1.1 var(--lc-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lc-paylist-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; }
+.lc-tp-act--danger { color: var(--lc-danger, #F2795A); }
+.lc-refund { display: grid; gap: 14px; }
+.lc-refund select { min-height: 44px; width: 100%; background: none; border: 0; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.2); color: var(--lc-fg); font: 500 16px/1.2 var(--lc-font); }
+.lc-refund select option { color: #0A1421; }

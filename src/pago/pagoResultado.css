@@ -1,0 +1,12 @@
+@import url("https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;600&family=Geist:wght@400;500&display=swap");
+
+/* Vuelta del cliente después de pagar el QR: una línea de acento y el mensaje, sin cajas */
+.pr {
+    min-height: 100svh; display: grid; place-content: center; justify-items: start; gap: 14px;
+    padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+    background: #0A1421; color: #E7F3F7; font-family: "Geist", system-ui, sans-serif;
+}
+.pr-mark { display: block; width: 48px; height: 2px; background: #F2795A; }
+.pr-mark--ok { background: linear-gradient(90deg, #91BEF6, #4B92F4); }
+.pr-title { margin: 0; font: 500 clamp(36px, 9vw, 64px)/0.95 "Funnel Display", "Geist", system-ui, sans-serif; letter-spacing: -0.045em; text-wrap: balance; }
+.pr-sub { margin: 0; max-width: 34ch; font: 400 17px/1.55 "Geist", system-ui, sans-serif; color: rgba(231, 243, 247, 0.72); text-wrap: pretty; }

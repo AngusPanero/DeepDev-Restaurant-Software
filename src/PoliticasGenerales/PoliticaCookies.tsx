@@ -11,16 +11,17 @@ const resetCookieConsent = () => {
 };
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   POLÍTICA DE COOKIES — /policy-cookies
+   POLÍTICA DE COOKIES — /policy-cookies (web y app del restaurante)
    ─────────────────────────────────────────────────────────────────────────
+   El país lo define PAIS en legalInfo.ts (bloques ES / CH).
    ⚠️ Si cambiás cualquier texto de este archivo:
       1. Subí COOKIES_VERSION (y COOKIES_UPDATED).
       2. Poné la MISMA versión en LEGAL_DOCUMENTS.cookies del back.
    Al cambiar la versión, el aviso de cookies vuelve a aparecer solo.
    Si sumás una cookie o una clave de almacenamiento, agregala a la tabla.
    ═══════════════════════════════════════════════════════════════════════════ */
-export const COOKIES_VERSION = "2.0";
-export const COOKIES_UPDATED = "2026-11-16";
+export const COOKIES_VERSION = "3.0";
+export const COOKIES_UPDATED = "2026-12-02";
 
 const DOCS: Record<LegalLang, LegalDoc> = {
     es: {
@@ -42,11 +43,13 @@ const DOCS: Record<LegalLang, LegalDoc> = {
                         ["dd_cookie_consent", "Almacenamiento local", "Recordar que se vio este aviso y con qué versión de la política", "Hasta borrarlo o hasta que cambie la versión"],
                         ["userLanguage · dd_lang_chosen", "Almacenamiento local", "Recordar el idioma elegido", "Hasta borrarlo"],
                         ["theme", "Almacenamiento local", "Recordar el tema claro u oscuro", "Hasta borrarlo"],
-                        ["dd_legal_country", "Almacenamiento local", "Recordar el país elegido en estas páginas legales", "Hasta borrarlo"],
-                        ["dd_user_section · dd_admin_section · dd_admin_onboarding_tab", "Almacenamiento local", "Recordar la última pestaña abierta en los paneles", "Hasta borrarlo"],
+                        ["dd_dashboard_tab", "Almacenamiento de sesión", "Recordar la sección abierta de tu cuenta", "Hasta cerrar la pestaña"],
+                        ["dd_admin_tab", "Almacenamiento local", "Recordar la sección abierta del panel del restaurante (solo el titular)", "Hasta borrarlo"],
+                        ["dd_device · dd-local", "Cookie técnica (httpOnly) e IndexedDB", "Solo en los equipos del personal del local: identificar el equipo vinculado y guardar su llave de firma, que no se puede exportar", "Hasta que el restaurante desvincula el equipo"],
                         ["__cf_bm (y similares)", "Cookie técnica de Cloudflare", "Proteger el sitio de tráfico automatizado", "Unos 30 minutos"],
+                        ["Cloudflare Turnstile", "Verificación técnica de Cloudflare", "Comprobar que el registro no lo hace un robot (se carga desde challenges.cloudflare.com)", "Lo que dura la verificación"],
                     ] } },
-                    { p: "Las tipografías se cargan desde Google Fonts: no instalan cookies, pero Google recibe la dirección IP del visitante al servirlas. Más detalles en la [política de privacidad]({privacidad})." },
+                    { p: "Al pagar con el QR de la mesa se abre una página de **Stripe** (checkout.stripe.com), que usa sus propias cookies para procesar el pago y prevenir el fraude, según su política. Las tipografías pueden cargarse desde Google Fonts, que recibe la dirección IP al servirlas. Más detalles en la [política de privacidad]({privacidad})." },
                 ],
             },
             {
@@ -56,7 +59,6 @@ const DOCS: Record<LegalLang, LegalDoc> = {
                     { p: "Como todo lo que usamos es técnico, no hace falta consentimiento para instalarlo. Igual mostramos un aviso la primera vez y guardamos en el navegador la elección junto con la versión de esta política. Cuando la política cambia, el aviso vuelve a aparecer." },
                     { p: "Si en el futuro sumamos herramientas de analítica o publicidad, no se activarán sin consentimiento previo, que podrá aceptarse, rechazarse o configurarse." },
                 ],
-                AR: [{ p: "En Argentina no hay una norma específica sobre cookies. Cuando permiten identificar a una persona, se aplican los principios de la Ley 25.326." }],
                 ES: [{ p: "Las cookies técnicas necesarias para prestar el servicio solicitado están exentas de consentimiento según el artículo 22.2 de la Ley 34/2002 (LSSI-CE) y la Guía sobre el uso de las cookies de la Agencia Española de Protección de Datos." }],
                 CH: [{ p: "Conforme al artículo 45c de la Ley de Telecomunicaciones (FMG) y a la nDSG, informamos qué datos se guardan en el dispositivo, para qué, y cómo rechazarlos." }],
             },
@@ -95,11 +97,13 @@ const DOCS: Record<LegalLang, LegalDoc> = {
                         ["dd_cookie_consent", "Local storage", "Remember that you saw this notice and which policy version", "Until deleted or the version changes"],
                         ["userLanguage · dd_lang_chosen", "Local storage", "Remember your language", "Until deleted"],
                         ["theme", "Local storage", "Remember light or dark mode", "Until deleted"],
-                        ["dd_legal_country", "Local storage", "Remember the country chosen on these legal pages", "Until deleted"],
-                        ["dd_user_section · dd_admin_section · dd_admin_onboarding_tab", "Local storage", "Remember the last tab opened in the dashboards", "Until deleted"],
+                        ["dd_dashboard_tab", "Session storage", "Remember the open section of your account", "Until you close the tab"],
+                        ["dd_admin_tab", "Local storage", "Remember the open section of the restaurant panel (owner only)", "Until deleted"],
+                        ["dd_device · dd-local", "Technical cookie (httpOnly) and IndexedDB", "Only on the venue staff's devices: identify the paired device and store its signing key, which cannot be exported", "Until the restaurant unpairs the device"],
                         ["__cf_bm (and similar)", "Cloudflare technical cookie", "Protect the site from automated traffic", "About 30 minutes"],
+                        ["Cloudflare Turnstile", "Cloudflare technical check", "Check that sign-up is not done by a bot (loaded from challenges.cloudflare.com)", "For the duration of the check"],
                     ] } },
-                    { p: "Fonts load from Google Fonts: they set no cookies, but Google receives the visitor's IP address when serving them. More in the [privacy policy]({privacidad})." },
+                    { p: "Paying with the table QR code opens a **Stripe** page (checkout.stripe.com), which uses its own cookies to process the payment and prevent fraud, under its own policy. Fonts may load from Google Fonts, which receives the IP address when serving them. More in the [privacy policy]({privacidad})." },
                 ],
             },
             {
@@ -109,7 +113,6 @@ const DOCS: Record<LegalLang, LegalDoc> = {
                     { p: "Since everything we use is technical, no consent is needed to set it. We still show a notice the first time and store your choice in the browser together with the version of this policy. When the policy changes, the notice appears again." },
                     { p: "If we add analytics or advertising tools in the future, they will not run without prior consent, which you will be able to accept, reject or configure." },
                 ],
-                AR: [{ p: "Argentina has no specific cookie rules. Where cookies can identify a person, the principles of Law 25,326 apply." }],
                 ES: [{ p: "Technical cookies needed to provide the requested service are exempt from consent under article 22.2 of Spanish Law 34/2002 (LSSI-CE) and the Spanish Data Protection Agency's cookie guidance." }],
                 CH: [{ p: "In line with article 45c of the Swiss Telecommunications Act (FMG) and the FADP, we explain what is stored on your device, why, and how to refuse it." }],
             },
@@ -148,11 +151,13 @@ const DOCS: Record<LegalLang, LegalDoc> = {
                         ["dd_cookie_consent", "Lokaler Speicher", "Speichern, dass dieser Hinweis gesehen wurde und mit welcher Version", "Bis zur Löschung oder bis sich die Version ändert"],
                         ["userLanguage · dd_lang_chosen", "Lokaler Speicher", "Gewählte Sprache speichern", "Bis zur Löschung"],
                         ["theme", "Lokaler Speicher", "Hellen oder dunklen Modus speichern", "Bis zur Löschung"],
-                        ["dd_legal_country", "Lokaler Speicher", "Das auf diesen Rechtsseiten gewählte Land speichern", "Bis zur Löschung"],
-                        ["dd_user_section · dd_admin_section · dd_admin_onboarding_tab", "Lokaler Speicher", "Den zuletzt geöffneten Reiter in den Dashboards speichern", "Bis zur Löschung"],
+                        ["dd_dashboard_tab", "Sitzungsspeicher", "Den geöffneten Bereich Ihres Kontos speichern", "Bis zum Schliessen des Tabs"],
+                        ["dd_admin_tab", "Lokaler Speicher", "Den geöffneten Bereich des Restaurant-Panels speichern (nur Inhaber)", "Bis zur Löschung"],
+                        ["dd_device · dd-local", "Technisches Cookie (httpOnly) und IndexedDB", "Nur auf den Geräten des Personals: das verknüpfte Gerät erkennen und seinen nicht exportierbaren Signaturschlüssel speichern", "Bis das Restaurant das Gerät trennt"],
                         ["__cf_bm (und ähnliche)", "Technisches Cookie von Cloudflare", "Die Website vor automatisiertem Verkehr schützen", "Rund 30 Minuten"],
+                        ["Cloudflare Turnstile", "Technische Prüfung von Cloudflare", "Prüfen, dass die Registrierung nicht von einem Bot stammt (geladen von challenges.cloudflare.com)", "Für die Dauer der Prüfung"],
                     ] } },
-                    { p: "Die Schriften werden von Google Fonts geladen: Dabei werden keine Cookies gesetzt, Google erhält aber die IP-Adresse. Mehr dazu in der [Datenschutzerklärung]({privacidad})." },
+                    { p: "Bei der Zahlung per QR-Code öffnet sich eine Seite von **Stripe** (checkout.stripe.com), die eigene Cookies für Zahlung und Betrugsprävention gemäss ihrer Richtlinie verwendet. Schriften können von Google Fonts geladen werden, das dabei die IP-Adresse erhält. Mehr dazu in der [Datenschutzerklärung]({privacidad})." },
                 ],
             },
             {
@@ -162,7 +167,6 @@ const DOCS: Record<LegalLang, LegalDoc> = {
                     { p: "Da wir nur technisch notwendige Elemente verwenden, ist keine Einwilligung nötig. Wir zeigen trotzdem beim ersten Besuch einen Hinweis und speichern Ihre Wahl zusammen mit der Version dieser Richtlinie im Browser. Ändert sich die Richtlinie, erscheint der Hinweis erneut." },
                     { p: "Sollten wir künftig Analyse- oder Werbewerkzeuge einsetzen, werden sie erst nach vorheriger Einwilligung aktiviert, die Sie annehmen, ablehnen oder anpassen können." },
                 ],
-                AR: [{ p: "In Argentinien gibt es keine besondere Cookie-Regelung. Erlauben Cookies die Identifikation einer Person, gelten die Grundsätze des Gesetzes 25.326." }],
                 ES: [{ p: "Technisch notwendige Cookies für den angeforderten Dienst sind nach Art. 22 Abs. 2 des spanischen Gesetzes 34/2002 (LSSI-CE) und dem Cookie-Leitfaden der spanischen Datenschutzbehörde von der Einwilligung ausgenommen." }],
                 CH: [{ p: "Gemäss Art. 45c des Fernmeldegesetzes (FMG) und dem DSG informieren wir darüber, was auf Ihrem Gerät gespeichert wird, wozu, und wie Sie dies ablehnen können." }],
             },

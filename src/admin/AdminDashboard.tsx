@@ -14,6 +14,7 @@ import { StaffSection } from "./personal/StaffSection";
 import { CartaSection } from "./carta/CartaSection";
 import { MenusSection } from "./menus/MenusSection";
 import { ReservasSection } from "./reservas/ReservasSection";
+import { FidelizacionSection } from "./fidelizacion/FidelizacionSection";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Panel del DUEÑO del restaurante (ruta /admin, rol "admin").
@@ -41,7 +42,9 @@ const SECTIONS = [
     { id: "carta", label: "Carta", render: (ctx: Ctx) => <CartaSection ctx={ctx} /> },
     { id: "menus", label: "Menús", render: (ctx: Ctx) => <MenusSection ctx={ctx} /> },
     { id: "reservas", label: "Reservas", render: (ctx: Ctx) => <ReservasSection ctx={ctx} /> },
-] as const satisfies ReadonlyArray<{ id: string; label: string; render: (ctx: Ctx) => ReactNode }>;
+    // Solo si el restaurante compró el pack de fidelización (el back lo vuelve a exigir)
+    { id: "fidelizacion", label: "Fidelización", module: "fidelizacion", render: (ctx: Ctx) => <FidelizacionSection ctx={ctx} /> },
+] as const satisfies ReadonlyArray<{ id: string; label: string; module?: string; render: (ctx: Ctx) => ReactNode }>;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
 const STORAGE_KEY = "dd_admin_tab";
@@ -113,7 +116,7 @@ export default function AdminDashboard() {
         try { localStorage.setItem(STORAGE_KEY, id); } catch { /* sin storage: no se recuerda */ }
     };
     const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
-        const last = SECTIONS.length - 1;
+        const last = visible.length - 1;
         let next: number | null = null;
         if (e.key === "ArrowRight") next = index === last ? 0 : index + 1;
         if (e.key === "ArrowLeft") next = index === 0 ? last : index - 1;
@@ -121,10 +124,13 @@ export default function AdminDashboard() {
         if (e.key === "End") next = last;
         if (next === null) return;
         e.preventDefault();
-        selectSection(SECTIONS[next].id);
+        selectSection(visible[next].id);
         tabRefs.current[next]?.focus();
     };
-    const current = SECTIONS.find((s) => s.id === active) ?? SECTIONS[0];
+    // Pestañas de módulos que el restaurante no compró: no se muestran
+    const modules = data?.restaurant.modules ?? [];
+    const visible = SECTIONS.filter((s) => !("module" in s) || modules.includes(s.module));
+    const current = visible.find((s) => s.id === active) ?? visible[0];
 
     if (access === "checking") return <Loader />;
     if (access === "threat") return (
@@ -147,7 +153,7 @@ export default function AdminDashboard() {
             <div className="ad-bar">
                 <div className="ad-bar-inner">
                     <nav className="ad-tabs" role="tablist" aria-label="Secciones del panel del restaurante">
-                        {SECTIONS.map((s, i) => {
+                        {visible.map((s, i) => {
                             const selected = s.id === active;
                             return (
                                 <button key={s.id} ref={(el) => { tabRefs.current[i] = el; }} id={`ad-tab-${s.id}`} role="tab" type="button"
