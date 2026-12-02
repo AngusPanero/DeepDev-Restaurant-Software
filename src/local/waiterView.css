@@ -1,5 +1,6 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   Pantalla de sala: plano + mesa elegida (lado a lado en tablet apaisada).
+   Pantalla de sala: plano + mesa elegida (lado a lado en tablet apaisada,
+   con divisor arrastrable que se guarda en el equipo).
    Prefijo lc-. La base (colores por tema, botones tipo línea) vive en localDevice.css.
    ───────────────────────────────────────────────────────────────────────────── */
 
@@ -19,6 +20,16 @@
     .lc-wv { grid-template-columns: minmax(0, 1fr) minmax(400px, 0.9fr); }
     .lc-wv-panel { position: sticky; top: 16px; max-height: calc(100svh - 120px); overflow-y: auto; padding-left: clamp(20px, 2.4vw, 36px); border-left: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
     .lc-tp-back { display: none; }
+}
+/* Apaisada y grande: divisor arrastrable entre plano y mesa.
+   --wv-left = % del ancho para el plano (lo mueve el divisor; mínimos para que nada se rompa).
+   El divisor es el de la caja (lc-ed-split, en encargadoDashboard.css). */
+@media (min-width: 1024px) and (orientation: landscape) {
+    .lc-wv--split { grid-template-columns: minmax(300px, calc(var(--wv-left, 54%) - 14px)) 28px minmax(380px, 1fr); column-gap: 0; }
+    .lc-wv--split .lc-wv-floor { padding-right: clamp(8px, 1vw, 16px); }
+    .lc-wv--split .lc-wv-panel { border-left: 0; padding-left: clamp(8px, 1vw, 16px); }
+    .lc-wv--split .lc-ed-split { display: block; top: 16px; height: calc(100svh - 120px); }
+    .lc-wv--drag { cursor: col-resize; user-select: none; -webkit-user-select: none; }
 }
 
 /* ── Aviso "Listo para servir" (cocina o barra marcó algo listo) ──────────────

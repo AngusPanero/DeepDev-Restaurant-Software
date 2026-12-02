@@ -51,7 +51,7 @@ const store = {
 const clamp3 = (which: 1 | 2, pos: number, [a, b]: [number, number]): [number, number] =>
     which === 1 ? [round(Math.min(b - S3.minGap, Math.max(S3.minA, pos))), b] : [a, round(Math.min(S3.maxB, Math.max(a + S3.minGap, pos)))];
 
-function useMedia(query: string) {
+export function useMedia(query: string) {
     const [on, setOn] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
     useEffect(() => {
         const m = window.matchMedia(query);
@@ -64,7 +64,8 @@ function useMedia(query: string) {
 }
 
 // Divisor arrastrable: dedo o mouse, flechas con el teclado, doble toque = posición original
-function Divider({ label, value, min, max, onDrag, onKey, onReset, onEnd, dragging }: {
+// (también lo usa la pantalla de sala, local/WaiterView.tsx)
+export function Divider({ label, value, min, max, onDrag, onKey, onReset, onEnd, dragging }: {
     label: string; value: number; min: number; max: number; dragging: boolean;
     onDrag: (clientX: number) => void; onKey: (delta: number | "min" | "max") => void; onReset: () => void; onEnd: (active: boolean) => void;
 }) {

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Divider, useMedia } from "../encargado/EncargadoDashboard";
 import { FloorView, freeSoonAlerts, type FloorData, type PickedTable } from "./FloorView";
 import { TablePanel } from "./TablePanel";
 import { applySoldOut, isFatal, signedFetch, type DeviceMenu, type DraftLine } from "./deviceApi";
@@ -8,12 +9,20 @@ import "./waiterView.css";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Pantalla de sala (camarero, encargado, dueño): plano + mesa elegida.
-// En tablet apaisada van lado a lado; en el celular, la mesa ocupa la pantalla.
+// En tablet apaisada van lado a lado con un divisor arrastrable (la posición
+// queda guardada en ESTE equipo); en el celular, la mesa ocupa la pantalla.
 // Las vistas previas de cada mesa viven en memoria de este equipo y se borran
 // al salir el empleado (otro no puede enviar lo que armó él).
 // ─────────────────────────────────────────────────────────────────────────────
 const MENU_REFRESH_MS = 5 * 60 * 1000;
 const READY_REFRESH_MS = 6000;
+// Divisor plano │ mesa (en % del ancho), solo en pantalla grande y apaisada
+const WIDE = "(min-width: 1024px) and (orientation: landscape)";
+const SPLIT_KEY = "dd_sala_split";
+const SPLIT = { def: 54, min: 30, max: 70 };
+const clampSplit = (v: number) => Math.round(Math.min(SPLIT.max, Math.max(SPLIT.min, v)) * 10) / 10;
+const readSplit = () => { try { const v = Number(localStorage.getItem(SPLIT_KEY)); return v >= SPLIT.min && v <= SPLIT.max ? v : SPLIT.def; } catch { return SPLIT.def; } };
+const saveSplit = (v: number) => { try { localStorage.setItem(SPLIT_KEY, String(v)); } catch { /* sin storage */ } };
 interface Ready { id: string; orderId: string; tableKey: string; tableLabel: string; name: string; qty: number; at: string; by?: string }
 
 export function WaiterView({ keys, employeeId, employeeName = "", onError }: { keys: CryptoKeyPair; employeeId: string; employeeName?: string; onError: (e: unknown) => void }) {
@@ -41,6 +50,22 @@ export function WaiterView({ keys, employeeId, employeeName = "", onError }: { k
     const [hiddenOut, setHiddenOut] = useState<Set<string>>(new Set());
     const [freshOut, setFreshOut] = useState(false);
     const seenOut = useRef<Set<string> | null>(null);
+
+    // Divisor (solo tablet apaisada o compu)
+    const wide = useMedia(WIDE);
+    const rootRef = useRef<HTMLDivElement>(null);
+    const [split, setSplit] = useState(readSplit);
+    const [dragging, setDragging] = useState(false);
+    const divider = {
+        dragging,
+        onDrag: (x: number) => {
+            const r = rootRef.current?.getBoundingClientRect();
+            if (r && r.width) setSplit(clampSplit(((x - r.left) / r.width) * 100));
+        },
+        onEnd: (active: boolean) => { if (active) setDragging(true); else { setDragging(false); setSplit((v) => { saveSplit(v); return v; }); } },
+        onKey: (d: number | "min" | "max") => setSplit((v) => { const n = clampSplit(d === "min" ? SPLIT.min : d === "max" ? SPLIT.max : v + d); saveSplit(n); return n; }),
+        onReset: () => { setSplit(SPLIT.def); saveSplit(SPLIT.def); },
+    };
 
     // Solo lo que saca al empleado de la pantalla sube a LocalDevice
     const fatal = useCallback((e: unknown) => { if (isFatal(e)) onError(e); }, [onError]);
@@ -127,7 +152,8 @@ export function WaiterView({ keys, employeeId, employeeName = "", onError }: { k
     const pendingKeys = useMemo(() => new Set([...Object.entries(drafts).filter(([, d]) => d.length).map(([k]) => k), ...Object.keys(saved)]), [drafts, saved]);
 
     return (
-        <div className={`lc-wv ${table ? "lc-wv--table" : ""}`}>
+        <div ref={rootRef} className={`lc-wv ${table ? "lc-wv--table" : ""} ${wide ? "lc-wv--split" : ""} ${dragging ? "lc-wv--drag" : ""}`}
+            style={wide ? { "--wv-left": `${split}%` } as CSSProperties : undefined}>
             {outByTable.length > 0 && (
                 <div className={`lc-ready lc-ready--out ${freshOut ? "lc-ready--fresh" : ""}`} role="alert">
                     <p className="lc-ready-title"><span className="lc-ready-mark" aria-hidden="true">!</span>No hay en cocina · avisá en la mesa</p>
@@ -177,6 +203,7 @@ export function WaiterView({ keys, employeeId, employeeName = "", onError }: { k
                 <FloorView keys={keys} employeeId={employeeId} selectedKey={table?.key ?? null} refreshToken={refreshToken}
                     onPick={setTable} onError={fatal} pendingKeys={pendingKeys} onData={onData} />
             </div>
+            {wide && <Divider label="Ancho del plano y de la mesa" value={split} min={SPLIT.min} max={SPLIT.max} {...divider} />}
             <div className="lc-wv-panel">
                 {table
                     ? <TablePanel keys={keys} table={table} menu={menu} draft={draft} setDraft={setDraft} prefKey={employeeId}
