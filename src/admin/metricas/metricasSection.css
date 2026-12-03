@@ -1,0 +1,118 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Métricas (panel del dueño). Prefijo mt-. Base del panel en adminDashboard.css.
+   Sin cajas: bloques separados por líneas finas, números grandes y aire.
+   Colores de serie: uno fijo por forma de pago (validados contra el fondo de
+   cada tema); las series únicas y el mapa de calor usan el acento.
+   ───────────────────────────────────────────────────────────────────────────── */
+.ad-root.theme-dark .mt { --mt-s-cash: #338ced; --mt-s-card: #e76624; --mt-s-qr: #00a888; --mt-s-other: #d28e05; }
+.ad-root.theme-light .mt { --mt-s-cash: #257de0; --mt-s-card: #f47230; --mt-s-qr: #00b894; --mt-s-other: #f2a600; }
+
+.mt { display: grid; gap: clamp(24px, 4vh, 40px); }
+.mt--loading .mt-kpis, .mt--loading .mt-grid { opacity: 0.5; transition: opacity 0.2s; }
+.mt-none { margin: 0; }
+
+/* Filtros: una fila arriba de todo */
+.mt-filters { display: grid; gap: 14px; }
+.mt-filter-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px clamp(20px, 3vw, 40px); }
+.mt-filter-row .ad-field { width: min(100%, 190px); }
+.mt-filter-row .ad-field:last-child:has(select) { width: min(100%, 260px); }
+.mt .ad-input[type="date"] { color-scheme: dark light; }
+.ad-root.theme-light .mt .ad-input[type="date"] { color-scheme: light; }
+.ad-root.theme-dark .mt .ad-input[type="date"] { color-scheme: dark; }
+
+/* KPIs: fila de números grandes con la comparación debajo */
+.mt-kpis {
+    margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 156px), 1fr));
+    gap: 26px clamp(16px, 2vw, 28px); padding: 24px 0 0;
+    border-top: 1px solid rgba(var(--ad-fg-rgb), 0.14);
+}
+.mt-kpi { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.mt-kpi dd { margin: 0; }
+.mt-kpi-value { font: 500 clamp(24px, 1.9vw, 36px)/1 var(--ad-display); letter-spacing: -0.035em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 420px) { .mt-kpi-value { white-space: normal; overflow-wrap: anywhere; } }
+.mt-kpi-delta { display: flex; flex-wrap: wrap; gap: 2px 10px; font: 500 13px/1.35 var(--ad-font); font-variant-numeric: tabular-nums; }
+.mt-d { color: rgba(var(--ad-fg-rgb), 0.82); white-space: nowrap; }
+.mt-d--up { color: var(--ad-accent); }
+.mt-d--flat { color: rgba(var(--ad-fg-rgb), 0.5); }
+.mt-kpi-note { color: rgba(var(--ad-fg-rgb), 0.5); font-weight: 400; }
+
+/* Bloques en dos columnas (los anchos ocupan las dos) */
+.mt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(32px, 5vh, 56px) clamp(28px, 4vw, 64px); }
+.mt-block { display: grid; gap: 16px; align-content: start; min-width: 0; padding-top: 18px; border-top: 1px solid rgba(var(--ad-fg-rgb), 0.14); }
+.mt-block--wide { grid-column: 1 / -1; }
+.mt-block-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 24px; }
+.mt-block-aside { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; }
+.mt-hint { margin-top: -6px; }
+.mt-sub { margin: 10px 0 0; }
+@media (max-width: 900px) { .mt-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Número protagonista de un bloque */
+.mt-hero { margin: 0; font: 500 clamp(40px, 4.4vw, 68px)/0.95 var(--ad-display); letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+
+/* ── Gráficos SVG ─────────────────────────────────────────────────────────── */
+.mt-chart { position: relative; min-width: 0; touch-action: pan-y; }
+.mt-chart svg { display: block; overflow: visible; }
+.mt-grid line, .mt-chart .mt-grid { stroke: rgba(var(--ad-fg-rgb), 0.08); stroke-width: 1; }
+.mt-axis { stroke: rgba(var(--ad-fg-rgb), 0.3); stroke-width: 1; }
+.mt-tick { fill: rgba(var(--ad-fg-rgb), 0.56); font: 400 12px var(--ad-font); font-variant-numeric: tabular-nums; }
+.mt-bar { fill: var(--ad-accent); transition: fill-opacity 0.15s; }
+.mt-chart:hover .mt-bar:not(.mt-bar--on) { fill-opacity: 0.55; }
+.mt-bar--on { fill-opacity: 1; }
+.mt-chart rect[tabindex]:focus { outline: none; }
+.mt-chart rect[tabindex]:focus-visible { outline: 2px solid var(--ad-accent); outline-offset: -2px; }
+
+/* Mapa de calor: un solo tono (acento), de claro a intenso */
+.mt-cell { fill: var(--ad-accent); cursor: default; }
+.mt-cell--zero { fill: rgba(var(--ad-fg-rgb), 0.05); }
+.mt-cell--on { stroke: var(--ad-fg); stroke-width: 1.5; }
+.mt-scale { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; font: 400 12px/1 var(--ad-font); color: rgba(var(--ad-fg-rgb), 0.56); }
+.mt-scale i { width: 96px; height: 8px; border-radius: 2px; background: linear-gradient(90deg, color-mix(in srgb, var(--ad-accent) 14%, transparent), var(--ad-accent)); }
+
+/* Tooltip: el valor manda, la etiqueta acompaña */
+.mt-tip {
+    position: absolute; z-index: 5; transform: translateX(-50%); pointer-events: none;
+    min-width: 160px; padding: 10px 12px; display: grid; gap: 4px;
+    background: var(--ad-bg); border: 1px solid rgba(var(--ad-fg-rgb), 0.2); border-radius: 4px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+.mt-tip p { margin: 0; }
+.mt-tip-title { font: 500 12px/1.3 var(--ad-font); color: rgba(var(--ad-fg-rgb), 0.64); }
+.mt-tip-row { display: flex; align-items: center; gap: 6px; font: 400 13px/1.3 var(--ad-font); color: rgba(var(--ad-fg-rgb), 0.7); white-space: nowrap; }
+.mt-tip-row strong { font: 600 14px/1.2 var(--ad-display); color: var(--ad-fg); font-variant-numeric: tabular-nums; }
+.mt-tip-key { width: 12px; height: 2px; }
+
+/* ── Barras horizontales ──────────────────────────────────────────────────── */
+.mt-hbars { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.mt-hbar {
+    display: grid; grid-template-columns: minmax(110px, 0.9fr) minmax(60px, 1.4fr) minmax(max-content, auto);
+    align-items: center; gap: 4px 14px; min-height: 36px; padding: 4px 0;
+    border-bottom: 1px solid rgba(var(--ad-fg-rgb), 0.08);
+}
+.mt-hbar-name { display: flex; align-items: center; gap: 8px; min-width: 0; font: 500 14px/1.3 var(--ad-font); overflow-wrap: anywhere; }
+.mt-hbar-track { height: 10px; min-width: 0; }
+.mt-hbar-fill { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--ad-accent); transition: width 0.6s var(--ad-ease); }
+.mt-hbar-value { display: grid; justify-items: end; font: 500 15px/1.2 var(--ad-display); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mt-hbar-sub { font: 400 12px/1.3 var(--ad-font); color: rgba(var(--ad-fg-rgb), 0.56); letter-spacing: 0; }
+.mt-hbar-name .mt-hbar-sub { display: inline; }
+.mt-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.mt-rank { min-width: 1.6em; color: var(--ad-accent); font: 500 13px/1 var(--ad-font); font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+    .mt-hbar { grid-template-columns: minmax(0, 1fr) auto; }
+    .mt-hbar-track { grid-column: 1 / -1; grid-row: 2; }
+}
+@media (prefers-reduced-motion: reduce) { .mt-hbar-fill, .mt-bar { transition: none; } }
+
+/* Listas de dos columnas (nombre · número) */
+.mt-plain { list-style: none; margin: 0; padding: 0; display: grid; }
+.mt-plain li { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 1px solid rgba(var(--ad-fg-rgb), 0.08); font: 400 14px/1.35 var(--ad-font); }
+.mt-plain li span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mt-plain--big li { font: 500 15px/1.35 var(--ad-font); }
+.mt-plain--big li span:last-child { font-family: var(--ad-display); }
+.mt-plain .mt-plain-sub { padding-left: 14px; font-weight: 400; font-size: 13px; color: rgba(var(--ad-fg-rgb), 0.66); }
+
+/* Tablas (personal y la vista de tabla del gráfico) */
+.mt-table-wrap { overflow-x: auto; max-height: 520px; overscroll-behavior: contain; }
+.mt-table { width: 100%; border-collapse: collapse; font: 400 14px/1.35 var(--ad-font); font-variant-numeric: tabular-nums; }
+.mt-table th, .mt-table td { padding: 9px 12px 9px 0; text-align: right; border-bottom: 1px solid rgba(var(--ad-fg-rgb), 0.08); white-space: nowrap; }
+.mt-table th:first-child { text-align: left; font-weight: 500; }
+.mt-table thead th { position: sticky; top: 0; background: var(--ad-bg); font: 500 13px/1.3 var(--ad-font); color: rgba(var(--ad-fg-rgb), 0.64); border-bottom-color: rgba(var(--ad-fg-rgb), 0.2); }

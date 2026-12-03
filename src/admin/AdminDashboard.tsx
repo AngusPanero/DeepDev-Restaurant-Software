@@ -15,6 +15,7 @@ import { CartaSection } from "./carta/CartaSection";
 import { MenusSection } from "./menus/MenusSection";
 import { ReservasSection } from "./reservas/ReservasSection";
 import { FidelizacionSection } from "./fidelizacion/FidelizacionSection";
+import { MetricasSection } from "./metricas/MetricasSection";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Panel del DUEÑO del restaurante (ruta /admin, rol "admin").
@@ -34,6 +35,7 @@ import { FidelizacionSection } from "./fidelizacion/FidelizacionSection";
 // ═════════════════════════════════════════════════════════════════════════════
 const SECTIONS = [
     { id: "resumen", label: "Resumen", render: (ctx: Ctx) => <SummarySection ctx={ctx} /> },
+    { id: "metricas", label: "Métricas", render: (ctx: Ctx) => <MetricasSection ctx={ctx} /> },
     { id: "locales", label: "Locales", render: (ctx: Ctx) => <BranchesSection ctx={ctx} /> },
     { id: "plano", label: "Plano", render: (ctx: Ctx) => <PlanSection ctx={ctx} /> },
     { id: "equipos", label: "Equipos", render: (ctx: Ctx) => <DevicesSection ctx={ctx} /> },

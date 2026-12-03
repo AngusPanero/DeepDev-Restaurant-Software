@@ -162,6 +162,10 @@ export function messageFor(err: unknown): string {
         case "REFUND_EXCEEDS": return "No se puede devolver más de lo cobrado.";
         case "NOT_REFUNDABLE": return "Ese cobro no se puede devolver (no está cobrado).";
         case "ALREADY_REFUNDED": return "Ese cobro ya se devolvió entero.";
+        case "REPRINT_LIMIT": return "Esa comanda ya se reimprimió demasiadas veces.";
+        case "REPRINT_TOO_SOON": return "Recién se reimprimió: esperá unos segundos.";
+        case "TIP_WINDOW_CLOSED": return "Pasaron más de 24 h desde que se cerró la mesa: ya no se puede cargar ni anular propina.";
+        case "TIP_LIMIT": return "Esa venta ya tiene el máximo de propinas cargadas.";
         case "PAYMENT_CHANGED": return "El cobro cambió mientras tanto (otra devolución). Revisalo y probá de nuevo.";
         case "TOO_MANY_REFUNDS": return "Ese cobro ya tiene demasiadas devoluciones.";
         case "DUPLICATE_OPERATION": return "Esa operación ya se registró.";
@@ -325,6 +329,7 @@ export interface OrderLine {
     movedFrom?: { tableLabel: string } | null;
     kitchen?: { status: "nuevo" | "preparando" | "listo" | "sin_stock"; at: string } | null; // estado en cocina / barra (sin_stock = no hay)
     special?: "menu" | "extra" | null; // menú especial de una reserva: solo Caja o el dueño lo quitan
+    station?: "cocina" | "barra" | null; // a qué comandera va (null = renglón de precio de un menú)
 }
 // Unidades que siguen en pie (lo que se cobra y se sirve)
 export const activeQty = (l: OrderLine) => (l.voided ? 0 : l.qty - (l.voidedQty || 0));
@@ -339,7 +344,17 @@ export const VOID_REASONS: { code: string; label: string }[] = [
     { code: "invitacion", label: "Invitación de la casa" },
     { code: "otro", label: "Otro" },
 ];
-export interface Order { id: string; sentAt: string; sentBy: string; totalCents: number; lines: OrderLine[]; movedFrom?: { tableLabel: string } | null }
+export type PrintStation = "cocina" | "barra";
+export const STATION_LABELS: Record<PrintStation, string> = { cocina: "Cocina", barra: "Salón · barra" };
+export interface Order {
+    id: string; sentAt: string; sentBy: string; totalCents: number; lines: OrderLine[]; movedFrom?: { tableLabel: string } | null;
+    reprints?: { stations: PrintStation[]; at: string; by: string }[];
+}
+// Lo que el servidor armó para reimprimir (lo vigente de la comanda, por estación)
+export interface ReprintTicket {
+    tableLabel: string; sentAt: string; sentBy: string;
+    tickets: { station: PrintStation; lines: { name: string; qty: number; note: string; course: string; options: string[]; setStep: string | null; held: boolean }[] }[];
+}
 
 // Recibo (precuenta) que arma el back para llevar a la mesa
 export interface ReceiptLine {
@@ -385,6 +400,17 @@ export interface LedgerPayment {
     closed: boolean; disputed: boolean; lastError: string | null;
     qr: { url: string; expiresAt: string } | null;
     refunds: LedgerRefund[];
+}
+
+// Mesa cerrada (venta) con la propina que quedó en la mesa y caja cargó después
+export type TableTipMethod = "cash" | "card";
+export const TABLE_TIP_LABELS: Record<TableTipMethod, string> = { cash: "Efectivo", card: "Tarjeta (datáfono)" };
+export interface TableTip { id: string; amountCents: number; method: TableTipMethod; at: string; by: string; voided: boolean; voidedAt: string | null; voidedBy: string }
+export interface SaleRow {
+    id: string; tableLabel: string; guests: number | null; openedAt: string; closedAt: string;
+    paidCents: number; refundedCents: number; discountCents: number;
+    tipCents: number; chargeTipCents: number; tableTipCents: number;
+    openedBy: string; tableTips: TableTip[]; canTip: boolean; tipUntil: string;
 }
 
 // Línea de la vista previa: solo vive en este equipo hasta que se envía

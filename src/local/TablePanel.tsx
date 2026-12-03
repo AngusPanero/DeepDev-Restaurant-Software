@@ -5,10 +5,11 @@ import { MoveForm, type MovePreselect } from "./MoveForm";
 import type { SavedDraft } from "./useDrafts";
 import { ReceiptView } from "./ReceiptView";
 import { PinModal } from "./PinModal";
+import { Sheet } from "./Sheet";
 import { ClubPanel, loadClubConfig } from "./ClubPanel";
 import { PriceForm } from "../encargado/PriceForm";
 import { SignerField, signerBody, signerReady, type SignerValue } from "../encargado/SignerField";
-import { DeviceError, PAY_LABELS, TABLE_STATES, VOID_REASONS, activeQty, durationText, hhmm, messageFor, minutesUntil, money, nextReservation, opId, signedFetch, tableState, type DeviceMenu, type ClubConfig, type DraftLine, type LedgerPayment, type Order, type OrderLine, type PlanReservation, type Receipt, type Signer, type TableSession, type TableSpecial } from "./deviceApi";
+import { DeviceError, PAY_LABELS, TABLE_STATES, VOID_REASONS, activeQty, durationText, hhmm, messageFor, minutesUntil, money, nextReservation, opId, signedFetch, tableState, type DeviceMenu, type ClubConfig, type PrintStation, type ReprintTicket, STATION_LABELS, type DraftLine, type LedgerPayment, type Order, type OrderLine, type PlanReservation, type Receipt, type Signer, type TableSession, type TableSpecial } from "./deviceApi";
 import type { PickedTable } from "./FloorView";
 import "./tablePanel.css";
 
@@ -27,7 +28,7 @@ const REFRESH_MS = 8000;
 
 // En la caja (desk): quién puede firmar, quién está adentro y si puede cambiar precios
 export interface DeskInfo { signers: Signer[]; currentId: string; canEditPrice: boolean }
-type Sheet = { kind: "move"; preselect: MovePreselect } | { kind: "price"; orderId: string; line: OrderLine } | null;
+type Sheet = { kind: "move"; preselect: MovePreselect } | { kind: "price"; orderId: string; line: OrderLine } | { kind: "reprint"; order: Order; n: number } | null;
 
 export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onClose, onError, desk, prefKey, split, savedDraft, onKeepSaved, onDiscardSaved, reservations, skewMs = 0 }: {
     keys: CryptoKeyPair; table: PickedTable; menu: DeviceMenu | null; draft: DraftLine[]; setDraft: (d: DraftLine[]) => void;
@@ -413,10 +414,21 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
                 <article key={o.id} className="lc-tp-order">
                     <div className="lc-tp-order-bar">
                         <p className="lc-tp-order-head">Comanda {i + 1} · {hhmm(o.sentAt)} · {o.sentBy}{o.movedFrom ? ` · vino de mesa ${o.movedFrom.tableLabel}` : ""}</p>
-                        {o.lines.some((l) => activeQty(l) > 0) && !o.lines.some((l) => l.special) && (
-                            <button type="button" className="lc-tp-act" onClick={() => setSheet({ kind: "move", preselect: { kind: "order", orderId: o.id } })}>Mover comanda</button>
-                        )}
+                        <div className="lc-tp-order-acts">
+                            {o.lines.some((l) => l.kind !== "set" && activeQty(l) > 0) && (
+                                <button type="button" className="lc-tp-act" onClick={() => setSheet({ kind: "reprint", order: o, n: i + 1 })}>Reimprimir</button>
+                            )}
+                            {o.lines.some((l) => activeQty(l) > 0) && !o.lines.some((l) => l.special) && (
+                                <button type="button" className="lc-tp-act" onClick={() => setSheet({ kind: "move", preselect: { kind: "order", orderId: o.id } })}>Mover comanda</button>
+                            )}
+                        </div>
                     </div>
+                    {(o.reprints?.length ?? 0) > 0 && (
+                        <p className="lc-meta lc-tp-reprinted">
+                            Reimpresa {o.reprints!.length === 1 ? "1 vez" : `${o.reprints!.length} veces`} · última {hhmm(o.reprints![o.reprints!.length - 1].at)} · {o.reprints![o.reprints!.length - 1].by}
+                            {" · "}{o.reprints![o.reprints!.length - 1].stations.map((st) => (st === "barra" ? "salón" : "cocina")).join(" y ")}
+                        </p>
+                    )}
                     <ul className="lc-tp-lines">
                         {o.lines.map((l) => <SentLine key={l.id} keys={keys} tk={tk} orderId={o.id} line={l} currency={currency} service={!desk}
                             onServed={(v) => markServed([l.id], v)} onFire={() => fire([l.id], l.name)}
@@ -496,6 +508,10 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
                 <ClubPanel keys={keys} tableKey={table.key} tableLabel={table.label} currency={currency} config={clubConfig}
                     paidCents={session.paidCents} pendingCents={pendingQr} desk={!!desk}
                     onChanged={() => { onChanged(); load(); }} onClose={() => { setClubOpen(false); load(); }} />
+            )}
+            {sheet?.kind === "reprint" && (
+                <ReprintSheet keys={keys} tk={tk} tableLabel={table.label} order={sheet.order} n={sheet.n}
+                    onDone={() => { load(); }} onClose={() => setSheet(null)} onError={onError} />
             )}
             {sheet?.kind === "price" && (
                 <PriceForm keys={keys} tk={tk} orderId={sheet.orderId} line={sheet.line} currency={currency}
@@ -691,5 +707,87 @@ function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone,
                 </div>
             )}
         </li>
+    );
+}
+
+// ── Reimprimir una comanda enviada (se perdió el papel) ──────────────────────
+// Elige qué estación: cocina, salón/barra (bebidas) o las dos. El servidor arma
+// el ticket con lo vigente y lo marca como REIMPRESIÓN. Por ahora no hay
+// comandera activa: queda registrada y se muestra lo que va a salir.
+function ReprintSheet({ keys, tk, tableLabel, order, n, onDone, onClose, onError }: {
+    keys: CryptoKeyPair; tk: string; tableLabel: string; order: Order; n: number;
+    onDone: () => void; onClose: () => void; onError: (e: unknown) => void;
+}) {
+    const count = (st: PrintStation) => order.lines.filter((l) => l.kind !== "set" && (l.station ?? "cocina") === st && activeQty(l) > 0).length;
+    const has = { cocina: count("cocina"), barra: count("barra") };
+    const options: { id: "cocina" | "barra" | "ambas"; label: string; n: number }[] = [
+        { id: "cocina", label: "Cocina", n: has.cocina },
+        { id: "barra", label: "Salón · barra (bebidas)", n: has.barra },
+        { id: "ambas", label: "Las dos", n: has.cocina + has.barra },
+    ];
+    const [target, setTarget] = useState<"cocina" | "barra" | "ambas">(has.cocina && has.barra ? "ambas" : has.cocina ? "cocina" : "barra");
+    const [op, setOp] = useState(opId);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [result, setResult] = useState<ReprintTicket | null>(null);
+
+    const send = async () => {
+        setBusy(true); setError(null);
+        try {
+            const r = await signedFetch<{ ticket?: ReprintTicket; duplicate?: boolean }>(keys, "POST", `/device/tables/${tk}/orders/${encodeURIComponent(order.id)}/reprint`, { target, clientOpId: op });
+            setResult(r.ticket ?? null);
+            setOp(opId()); // la próxima es otra reimpresión
+            onDone();
+        } catch (e) {
+            onError(e);
+            setError(e instanceof DeviceError && e.code === "NOTHING_TO_PRINT" ? "No queda nada vigente de esa estación en la comanda (está anulado o se movió)." : messageFor(e));
+        } finally { setBusy(false); }
+    };
+
+    return (
+        <Sheet title={`Reimprimir comanda ${n} · Mesa ${tableLabel}`} aside={`${hhmm(order.sentAt)} · ${order.sentBy}`} onClose={onClose}>
+            <div className="lc-reprint">
+                {!result ? (
+                    <>
+                        <p className="lc-meta">Para cuando se pierde o se mancha el papel. Sale marcada como <strong>REIMPRESIÓN</strong>, solo con lo que sigue vigente, para que no se prepare dos veces.</p>
+                        <div className="lc-reprint-opts" role="radiogroup" aria-label="Qué reimprimir">
+                            {options.map((o) => (
+                                <button key={o.id} type="button" role="radio" aria-checked={target === o.id} disabled={!o.n || (o.id === "ambas" && (!has.cocina || !has.barra))}
+                                    className={`lc-pay-method ${target === o.id ? "lc-pay-method--on" : ""}`} onClick={() => setTarget(o.id)}>
+                                    {o.label} <span className="lc-meta">· {o.n ? `${o.n} ${o.n === 1 ? "ítem" : "ítems"}` : "nada"}</span>
+                                </button>
+                            ))}
+                        </div>
+                        {error && <p className="lc-notice" role="alert">{error}</p>}
+                        <div className="lc-qr-actions">
+                            <button type="button" className="lc-line lc-line--main" disabled={busy} onClick={send}>{busy ? "Enviando…" : "Reimprimir"}</button>
+                            <button type="button" className="lc-line" onClick={onClose}>Cancelar</button>
+                        </div>
+                    </>
+                ) : (
+                    <>
+                        <p className="lc-reprint-done" role="status">Quedó registrada. Todavía no hay comandera conectada: cuando esté activa, esto va a salir impreso{result.tickets.length > 1 ? " en cocina y en la barra" : result.tickets[0]?.station === "barra" ? " en la barra" : " en cocina"}.</p>
+                        {result.tickets.map((t) => (
+                            <section key={t.station} className="lc-reprint-ticket" aria-label={`Ticket de ${STATION_LABELS[t.station]}`}>
+                                <p className="lc-tp-label">{STATION_LABELS[t.station]} · REIMPRESIÓN · Mesa {result.tableLabel}</p>
+                                <ul>
+                                    {t.lines.map((l, i) => (
+                                        <li key={i}>
+                                            <strong>{l.qty}×</strong> {l.name}{l.setStep ? <span className="lc-meta"> · {l.setStep}</span> : null}{l.held ? <span className="lc-meta"> · en espera</span> : null}
+                                            {l.options.length > 0 && <span className="lc-meta"> · {l.options.join(", ")}</span>}
+                                            {l.note && <span className="lc-reprint-note">{l.note}</span>}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
+                        ))}
+                        <div className="lc-qr-actions">
+                            <button type="button" className="lc-line lc-line--main" onClick={onClose}>Listo</button>
+                            <button type="button" className="lc-line" onClick={() => setResult(null)}>Reimprimir otra estación</button>
+                        </div>
+                    </>
+                )}
+            </div>
+        </Sheet>
     );
 }
