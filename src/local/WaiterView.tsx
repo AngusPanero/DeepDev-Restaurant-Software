@@ -16,6 +16,8 @@ import "./waiterView.css";
 // ─────────────────────────────────────────────────────────────────────────────
 const MENU_REFRESH_MS = 5 * 60 * 1000;
 const READY_REFRESH_MS = 6000;
+// Quién pidió lo que es "para cualquiera" (el encargado, la caja o el dueño)
+const sharedBy = (items: Ready[]) => [...new Set(items.filter((r) => r.shared && r.sentBy).map((r) => r.sentBy!))].join(", ");
 // Divisor plano │ mesa (en % del ancho), solo en pantalla grande y apaisada
 const WIDE = "(min-width: 1024px) and (orientation: landscape)";
 const SPLIT_KEY = "dd_sala_split";
@@ -23,7 +25,8 @@ const SPLIT = { def: 54, min: 30, max: 70 };
 const clampSplit = (v: number) => Math.round(Math.min(SPLIT.max, Math.max(SPLIT.min, v)) * 10) / 10;
 const readSplit = () => { try { const v = Number(localStorage.getItem(SPLIT_KEY)); return v >= SPLIT.min && v <= SPLIT.max ? v : SPLIT.def; } catch { return SPLIT.def; } };
 const saveSplit = (v: number) => { try { localStorage.setItem(SPLIT_KEY, String(v)); } catch { /* sin storage */ } };
-interface Ready { id: string; orderId: string; tableKey: string; tableLabel: string; name: string; qty: number; at: string; by?: string }
+// shared: mesa del encargado, la caja o el dueño (ningún camarero a cargo): les llega a todos los camareros
+interface Ready { id: string; orderId: string; tableKey: string; tableLabel: string; name: string; qty: number; at: string; by?: string; shared?: boolean; sentBy?: string }
 
 export function WaiterView({ keys, employeeId, employeeName = "", onError }: { keys: CryptoKeyPair; employeeId: string; employeeName?: string; onError: (e: unknown) => void }) {
     const [table, setTable] = useState<PickedTable | null>(null);
@@ -37,7 +40,8 @@ export function WaiterView({ keys, employeeId, employeeName = "", onError }: { k
     const [freeSoon, setFreeSoon] = useState<ReturnType<typeof freeSoonAlerts>>([]);
 
     // Aviso de "listo en cocina": arriba de todo, con sonido cuando llega algo nuevo.
-    // Muestra lo de sus mesas que cocina o barra marcó listo y todavía no se sirvió.
+    // Muestra lo de sus mesas que cocina o barra marcó listo y todavía no se sirvió, y lo "para
+    // cualquiera" (mesas del encargado o la caja, sin camarero a cargo).
     const sound = useSound("sala");
     const soundOn = useRef(sound.on);
     soundOn.current = sound.on;
@@ -161,7 +165,7 @@ export function WaiterView({ keys, employeeId, employeeName = "", onError }: { k
                         {outByTable.map((g) => (
                             <li key={g.tableKey}>
                                 <button type="button" className="lc-ready-table" onClick={() => setTable({ key: g.tableKey, label: g.tableLabel, seats: 4 })}>Mesa {g.tableLabel}</button>
-                                <span className="lc-ready-items">{g.items.map((r) => `${r.qty > 1 ? `${r.qty}× ` : ""}${r.name}`).join(", ")} · anulalo o cambialo desde la cuenta</span>
+                                <span className="lc-ready-items">{g.items.map((r) => `${r.qty > 1 ? `${r.qty}× ` : ""}${r.name}`).join(", ")} · {g.items.some((r) => r.shared) ? `avisá en la mesa${sharedBy(g.items) ? ` y a ${sharedBy(g.items)}` : ""}` : "anulalo o cambialo desde la cuenta"}</span>
                                 <button type="button" className="lc-tp-act" onClick={() => setHiddenOut((h) => new Set([...h, ...g.items.map((r) => r.id)]))}>Entendido</button>
                             </li>
                         ))}
@@ -175,7 +179,10 @@ export function WaiterView({ keys, employeeId, employeeName = "", onError }: { k
                         {readyByTable.map((g) => (
                             <li key={g.tableKey}>
                                 <button type="button" className="lc-ready-table" onClick={() => setTable({ key: g.tableKey, label: g.tableLabel, seats: 4 })}>Mesa {g.tableLabel}</button>
-                                <span className="lc-ready-items">{g.items.map((r) => `${r.qty > 1 ? `${r.qty}× ` : ""}${r.name}`).join(", ")}</span>
+                                <span className="lc-ready-items">
+                                    {g.items.map((r) => `${r.qty > 1 ? `${r.qty}× ` : ""}${r.name}`).join(", ")}
+                                    {g.items.some((r) => r.shared) && <span className="lc-ready-shared"> · para cualquiera{sharedBy(g.items) ? ` · lo pidió ${sharedBy(g.items)}` : ""}</span>}
+                                </span>
                                 <button type="button" className="lc-tp-act" onClick={() => setHidden((h) => new Set([...h, ...g.items.map((r) => r.id)]))}>Entendido</button>
                             </li>
                         ))}

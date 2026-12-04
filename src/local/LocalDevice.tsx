@@ -5,10 +5,11 @@ import { WaiterView } from "./WaiterView";
 import { EncargadoDashboard } from "../encargado/EncargadoDashboard";
 import { DashboardCocina } from "../cocina/DashboardCocina";
 import { Keypad } from "./PinModal";
+import { InstallHint, PwaUpdater } from "../pwa/PwaPrompt";
 // Densidad compacta: va al final para pisar solo los tamaños
 import "./density.css";
 import { setBranchTimezone,
-    API, DeviceError, ROLE_LABELS, clearKeys, loadKeys, messageFor, parse, saveKeys, signedFetch,
+    API, APP_BUILD, DeviceError, ROLE_LABELS, clearKeys, loadKeys, messageFor, parse, saveKeys, signedFetch,
     type Current, type Me, type StaffItem,
 } from "./deviceApi";
 
@@ -41,6 +42,8 @@ function Shell({ top, children }: { top?: ReactNode; children: ReactNode }) {
     const { theme } = UseTheme();
     return (
         <main className={`lc-root ${theme === "light" ? "theme-light" : "theme-dark"}`}>
+            {/* App instalable: guarda la app en el equipo y avisa cuando hay versión nueva */}
+            <PwaUpdater />
             {top && <header className="lc-top">{top}</header>}
             <div className="lc-body">{children}</div>
         </main>
@@ -249,6 +252,8 @@ export default function LocalDevice() {
                     <p className="lc-text">El dueño genera un código de 6 dígitos en su panel, en <b>Equipos</b>. Sirve una sola vez y vence a los 10 minutos.</p>
                     {unpairedReason && <p className="lc-meta lc-why">{UNPAIRED_TEXT[unpairedReason]} <span>({installedLabel()})</span></p>}
                     {error && <p className="lc-notice" role="alert">{error}</p>}
+                    {/* Primero se instala y después se vincula: en iPhone/iPad la app instalada guarda sus datos aparte */}
+                    <InstallHint strong />
                 </div>
                 <Keypad length={6} min={6} value={code} onChange={setCode} onSubmit={pair} busy={busy} submitLabel="Vincular" />
             </div>
@@ -322,6 +327,8 @@ export default function LocalDevice() {
                         </ul>
                     )}
                     {who && <button type="button" className="lc-line" onClick={() => { setWho(null); setPin(""); }}>← No soy yo</button>}
+                    {!who && <InstallHint />}
+                    {!who && <p className="lc-meta lc-version">Versión {APP_BUILD.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/, "$3/$2/$1 $4:$5 UTC")} · {APP_BUILD}</p>}
                 </div>
                 {who && <Keypad length={6} min={4} value={pin} onChange={setPin} onSubmit={login} busy={busy} submitLabel="Entrar" />}
             </div>

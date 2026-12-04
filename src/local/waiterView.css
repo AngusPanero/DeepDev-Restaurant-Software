@@ -66,3 +66,6 @@
 /* "No hay en cocina": más urgente que "listo", en coral */
 .lc-ready--out { border-left-color: var(--st-parcial, #F2795A); }
 .lc-ready--out .lc-ready-title, .lc-ready--out .lc-ready-mark, .lc-ready--out .lc-ready-table { color: var(--st-parcial, #F2795A); }
+
+/* Aviso "para cualquiera": mesa del encargado o la caja, sin camarero a cargo */
+.lc-ready-shared { color: var(--lc-accent); font-weight: 500; }

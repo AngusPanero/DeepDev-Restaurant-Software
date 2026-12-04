@@ -124,3 +124,18 @@
 .lc-cob-net dd { color: var(--lc-accent); }
 .lc-cob-filters { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .lc-cob-tip--void { text-decoration: line-through; opacity: 0.6; }
+
+/* Detalle de una mesa cobrada */
+.lc-sd { display: grid; gap: 18px; }
+.lc-sd-block { display: grid; gap: 8px; }
+.lc-sd-order { display: grid; gap: 4px; padding-top: 8px; }
+.lc-sd-order-head { margin: 0; font-size: 13px; opacity: 0.7; }
+.lc-sd-lines { list-style: none; margin: 0; padding: 0; display: grid; }
+.lc-sd-lines li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--lc-line, rgba(127, 127, 127, 0.2)); font-variant-numeric: tabular-nums; }
+.lc-sd-lines li > span:last-child { white-space: nowrap; }
+.lc-sd-sub { display: block; margin-top: 2px; font-size: 0.9em; opacity: 0.72; }
+.lc-sd-warn { color: var(--lc-danger, #E5614A); }
+.lc-sd-void > span:first-child strong, .lc-sd-void > span:first-child { text-decoration: line-through; text-decoration-thickness: 1px; }
+.lc-sd-void .lc-sd-sub { text-decoration: none; }
+.lc-sd-totals li { border-bottom: 0; padding: 4px 0; }
+.lc-sd-strong { font-weight: 600; font-size: 1.08em; border-top: 1px solid var(--lc-line, rgba(127, 127, 127, 0.3)); padding-top: 8px !important; }

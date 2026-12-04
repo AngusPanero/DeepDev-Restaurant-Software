@@ -167,6 +167,7 @@
 @media (max-width: 760px) {
     .lc-split { grid-template-columns: minmax(0, 1fr); }
     .lc-keypad { width: 100%; }
+    
 }
 @media (max-height: 560px) and (orientation: landscape) {
     .lc-body { padding-top: 16px; }

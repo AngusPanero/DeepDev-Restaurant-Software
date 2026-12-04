@@ -11,6 +11,9 @@ import {
 // de pago y estado, totales por forma de pago y, para Caja o el dueño,
 // devolver o anular (también de mesas ya cerradas). El back calcula todo.
 //
+// "Ver detalle" / "Ver mesa": qué se cobró en una mesa ya cerrada (comandas,
+// anulaciones, cambios de precio, descuento, cobros, propinas y devoluciones).
+//
 // "Mesas cerradas": las ventas del día. Si el cliente dejó la propina en la mesa
 // (efectivo, o aparte en el datáfono), Caja la carga acá con su clave hasta 24 h
 // después del cierre; se suma a la propina de la venta y a las métricas.
@@ -45,6 +48,7 @@ export function Payments({ keys, onError }: { keys: CryptoKeyPair; onError: (e: 
     const [view, setView] = useState<"cobros" | "mesas">("cobros");
     const [sales, setSales] = useState<DaySales | null>(null);
     const [tipFor, setTipFor] = useState<SaleRow | null>(null);
+    const [detail, setDetail] = useState<{ sale?: string; session?: string } | null>(null);
     const load = useCallback(async () => {
         try {
             const q = `date=${encodeURIComponent(date)}`;
@@ -130,7 +134,8 @@ export function Payments({ keys, onError }: { keys: CryptoKeyPair; onError: (e: 
                         ))}
                     </div>
                     {!day ? <p className="lc-meta">Cargando…</p> : !shown.length ? <p className="lc-meta">No hay cobros{filter !== "todos" ? " con ese filtro" : " este día"}.</p> : (
-                        <PaymentsList keys={keys} payments={shown} currency={cur} canRefund showTable onChanged={load} onError={onError} />
+                        <PaymentsList keys={keys} payments={shown} currency={cur} canRefund showTable onChanged={load} onError={onError}
+                            onDetail={(p) => setDetail({ session: p.sessionId })} />
                     )}
                 </>
             ) : !sales ? <p className="lc-meta">Cargando…</p> : !sales.sales.length ? <p className="lc-meta">No se cerró ninguna mesa este día.</p> : (
@@ -161,6 +166,7 @@ export function Payments({ keys, onError }: { keys: CryptoKeyPair; onError: (e: 
                             <div className="lc-paylist-side">
                                 <span className="lc-paylist-amount">{money(s.paidCents - s.refundedCents, cur)}{s.tipCents ? <span className="lc-meta"> + {money(s.tipCents, cur)}</span> : null}</span>
                                 <div className="lc-paylist-acts">
+                                    <button type="button" className="lc-tp-act" onClick={() => setDetail({ sale: s.id })}>Ver detalle</button>
                                     {s.canTip
                                         ? <button type="button" className="lc-tp-act" onClick={() => setTipFor(s)}>Ingresar propina</button>
                                         : s.tableTips.some((t) => !t.voided) ? null : <span className="lc-meta">Plazo de propina vencido</span>}
@@ -170,6 +176,7 @@ export function Payments({ keys, onError }: { keys: CryptoKeyPair; onError: (e: 
                     ))}
                 </ul>
             )}
+            {detail && <SaleDetailSheet keys={keys} query={detail} onError={onError} onClose={() => setDetail(null)} />}
             {tipFor && <TipSheet keys={keys} sale={tipFor} currency={cur} onError={onError} onClose={() => setTipFor(null)} onDone={load} />}
         </section>
     );
@@ -259,6 +266,126 @@ function TipSheet({ keys, sale, currency, onClose, onDone, onError }: {
                     </button>
                     <button type="button" className="lc-line" onClick={onClose}>Listo</button>
                 </div>
+            </div>
+        </Sheet>
+    );
+}
+
+// ── Detalle de una mesa ya cobrada ───────────────────────────────────────────
+interface DetailLine {
+    name: string; qty: number; activeQty: number; unitCents: number; totalCents: number; kind: "item" | "set";
+    options: string[]; note: string; setName: string | null; setStep: string | null;
+    voids: { qty: number; reason: string; by: string; at: string | null }[];
+    priceChanges: { fromCents: number; toCents: number; reason: string; by: string; at: string }[];
+    moved: number; movedFrom: string | null;
+}
+interface SaleDetail {
+    currency: string;
+    sale: SaleRow & {
+        grossCents: number; totalCents: number; voidedCents: number; discountLabel: string | null; closedBy: string;
+        payments: { method: PayMethod; amountCents: number; tipCents: number; at: string; by: string }[];
+        refunds: { method: PayMethod; amountCents: number; tipPartCents: number; reason: string; at: string }[];
+        items: { name: string; qty: number; totalCents: number; kind: "item" | "set" }[];
+    };
+    orders: { n: number; sentAt: string; sentBy: string; movedFrom: string | null; lines: DetailLine[]; reprints: number }[];
+    ordersExpired: boolean;
+}
+const REFUND_REASONS: Record<string, string> = { cliente: "lo pidió el cliente", error: "error al cobrar", duplicado: "cobro duplicado", anulacion: "anulación", producto: "problema con el producto", otro: "otro" };
+
+function SaleDetailSheet({ keys, query, onClose, onError }: {
+    keys: CryptoKeyPair; query: { sale?: string; session?: string }; onClose: () => void; onError: (e: unknown) => void;
+}) {
+    const [d, setD] = useState<SaleDetail | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    useEffect(() => {
+        let alive = true;
+        const q = query.sale ? `sale=${encodeURIComponent(query.sale)}` : `session=${encodeURIComponent(query.session!)}`;
+        signedFetch<SaleDetail>(keys, "GET", `/device/sales/detail?${q}`)
+            .then((r) => { if (alive) setD(r); })
+            .catch((e) => { if (alive) { onError(e); setError(messageFor(e)); } });
+        return () => { alive = false; };
+    }, [keys, query, onError]);
+
+    const s = d?.sale;
+    const cur = d?.currency ?? "EUR";
+    return (
+        <Sheet title={s ? `Mesa ${s.tableLabel} · cobrada` : "Detalle de la mesa"} aside={s ? `${hhmm(s.openedAt)}–${hhmm(s.closedAt)}` : undefined} onClose={onClose}>
+            <div className="lc-sd">
+                {error && <p className="lc-notice" role="alert">{error}</p>}
+                {!d && !error && <p className="lc-meta">Cargando…</p>}
+                {s && d && (
+                    <>
+                        <p className="lc-meta">
+                            {s.guests ? `${s.guests} ${s.guests === 1 ? "comensal" : "comensales"} · ` : ""}
+                            abrió {s.openedBy ? `${s.openedBy} ` : ""}a las {hhmm(s.openedAt)} · cerró {s.closedBy ? `${s.closedBy} ` : ""}a las {hhmm(s.closedAt)}
+                        </p>
+
+                        {/* Comandas tal cual se enviaron (30 días); después, el resumen por plato */}
+                        <section className="lc-sd-block" aria-label="Comandas">
+                            <p className="lc-tp-label">{d.ordersExpired ? "Lo que se cobró" : `Comandas (${d.orders.length})`}</p>
+                            {d.ordersExpired ? (
+                                <>
+                                    {s.items.length > 0 && <ul className="lc-sd-lines">
+                                        {s.items.map((i, k) => (
+                                            <li key={k}><span><strong>{i.qty}×</strong> {i.name}{i.kind === "set" ? " (menú)" : ""}</span><span>{money(i.totalCents, cur)}</span></li>
+                                        ))}
+                                    </ul>}
+                                    <p className="lc-meta">El detalle de cada comanda se guarda 30 días. Queda el resumen por plato.</p>
+                                </>
+                            ) : d.orders.map((o) => (
+                                <div key={o.n} className="lc-sd-order">
+                                    <p className="lc-sd-order-head">Comanda {o.n} · {hhmm(o.sentAt)} · {o.sentBy || "—"}{o.movedFrom ? ` · vino de mesa ${o.movedFrom}` : ""}{o.reprints ? ` · reimpresa ×${o.reprints}` : ""}</p>
+                                    <ul className="lc-sd-lines">
+                                        {o.lines.map((l, k) => (
+                                            <li key={k} className={l.activeQty === 0 ? "lc-sd-void" : ""}>
+                                                <span>
+                                                    <strong>{l.activeQty || l.qty}×</strong> {l.name}
+                                                    {l.setName && l.kind === "set" ? <span className="lc-meta"> · menú</span> : null}
+                                                    {l.setStep ? <span className="lc-meta"> · {l.setStep}</span> : null}
+                                                    {l.options.length > 0 && <span className="lc-sd-sub">{l.options.join(", ")}</span>}
+                                                    {l.note && <span className="lc-sd-sub">“{l.note}”</span>}
+                                                    {l.voids.map((v, j) => <span key={j} className="lc-sd-sub lc-sd-warn">Anulado {v.qty} · {v.reason}{v.by ? ` · ${v.by}` : ""}{v.at ? ` · ${hhmm(v.at)}` : ""}</span>)}
+                                                    {l.priceChanges.map((c, j) => <span key={j} className="lc-sd-sub">Precio {money(c.fromCents, cur)} → {money(c.toCents, cur)} · {c.reason}{c.by ? ` · ${c.by}` : ""}</span>)}
+                                                    {l.moved > 0 && <span className="lc-sd-sub">{l.moved} {l.moved === 1 ? "se pasó" : "se pasaron"} a otra mesa</span>}
+                                                    {l.movedFrom && <span className="lc-sd-sub">Vino de mesa {l.movedFrom}</span>}
+                                                </span>
+                                                <span>{l.activeQty === 0 ? "—" : money(l.totalCents, cur)}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            ))}
+                        </section>
+
+                        <section className="lc-sd-block" aria-label="Totales">
+                            <ul className="lc-sd-lines lc-sd-totals">
+                                {s.discountCents > 0 && <li><span>Consumo</span><span>{money(s.grossCents, cur)}</span></li>}
+                                {s.discountCents > 0 && <li><span>{s.discountLabel || "Descuento del club"}</span><span>−{money(s.discountCents, cur)}</span></li>}
+                                <li className="lc-sd-strong"><span>Total</span><span>{money(s.totalCents, cur)}</span></li>
+                                <li><span>Cobrado</span><span>{money(s.paidCents, cur)}</span></li>
+                                {s.tipCents > 0 && <li><span>Propina{s.tableTipCents ? ` (${money(s.chargeTipCents, cur)} al cobrar + ${money(s.tableTipCents, cur)} en mesa)` : ""}</span><span>{money(s.tipCents, cur)}</span></li>}
+                                {s.refundedCents > 0 && <li className="lc-sd-warn"><span>Devuelto después de cerrar</span><span>−{money(s.refundedCents, cur)}</span></li>}
+                                {s.voidedCents > 0 && <li className="lc-meta"><span>Anulado antes de cobrar</span><span>{money(s.voidedCents, cur)}</span></li>}
+                            </ul>
+                        </section>
+
+                        <section className="lc-sd-block" aria-label="Cobros">
+                            <p className="lc-tp-label">Cobros</p>
+                            <ul className="lc-sd-lines">
+                                {s.payments.map((x, k) => (
+                                    <li key={k}><span>{PAY_LABELS[x.method]} · {hhmm(x.at)}{x.by ? ` · ${x.by}` : ""}</span><span>{money(x.amountCents, cur)}{x.tipCents ? ` + ${money(x.tipCents, cur)}` : ""}</span></li>
+                                ))}
+                                {s.tableTips.filter((t) => !t.voided).map((t) => (
+                                    <li key={t.id}><span>Propina en mesa · {TABLE_TIP_LABELS[t.method]} · {hhmm(t.at)} · {t.by}</span><span>{money(t.amountCents, cur)}</span></li>
+                                ))}
+                                {s.refunds.map((r, k) => (
+                                    <li key={`r${k}`} className="lc-sd-warn"><span>Devolución · {PAY_LABELS[r.method]} · {REFUND_REASONS[r.reason] ?? r.reason} · {hhmm(r.at)}</span><span>−{money(r.amountCents, cur)}</span></li>
+                                ))}
+                            </ul>
+                        </section>
+                        <div className="lc-qr-actions"><button type="button" className="lc-line lc-line--main" onClick={onClose}>Cerrar</button></div>
+                    </>
+                )}
             </div>
         </Sheet>
     );

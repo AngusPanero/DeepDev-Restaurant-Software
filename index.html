@@ -1,10 +1,19 @@
 <!doctype html>
-<html lang="en">
+<!-- Idioma, título y nombre corto de la app salen del .env: los completa htmlEnvPlugin (pwa.config.ts) -->
+<html lang="%HTML_LANG%">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>deepdev-restaurant-software</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>%HTML_TITLE%</title>
+
+    <!-- App instalable (equipos del local: sala, caja, cocina). El link al manifiesto lo agrega vite-plugin-pwa -->
+    <meta name="theme-color" content="#0A1421" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="%PWA_SHORT_NAME%" />
+    <link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png" />
   </head>
   <body>
     <div id="root"></div>

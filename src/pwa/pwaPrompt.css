@@ -1,0 +1,56 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   App instalable: aviso de versión nueva, bloqueo por versión vieja e
+   invitación a instalar. Prefijo pw-. Se ve igual en todo el sitio (va fuera
+   de los temas de cada panel): fondo oscuro, sin cajas de adorno.
+   ───────────────────────────────────────────────────────────────────────────── */
+.pw-bar, .pw-block, .pw-install { --pw-bg: #0A1421; --pw-fg: #E7F3F7; --pw-accent: #4B92F4; --pw-line: rgba(231, 243, 247, 0.16); }
+
+.pw-text { margin: 0; font-size: 15px; line-height: 1.45; color: rgba(231, 243, 247, 0.82); }
+.pw-text strong { color: var(--pw-fg); font-weight: 600; }
+.pw-dim { color: rgba(231, 243, 247, 0.6); font-size: 14px; }
+.pw-acts { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+
+/* Botones tipo línea (zona táctil de 44 px) */
+.pw-btn {
+    min-height: 44px; padding: 0; border: 0; background: none; cursor: pointer;
+    font-family: inherit; font-size: 15px; font-weight: 500; line-height: 1; color: var(--pw-fg);
+    text-decoration: underline; text-decoration-color: rgba(231, 243, 247, 0.4); text-underline-offset: 6px;
+}
+.pw-btn--main { color: var(--pw-accent); text-decoration-color: var(--pw-accent); text-decoration-thickness: 2px; }
+.pw-btn--ghost { color: rgba(231, 243, 247, 0.6); justify-self: start; }
+.pw-btn:disabled { opacity: 0.5; cursor: default; }
+.pw-btn:focus-visible { outline: 2px solid var(--pw-accent); outline-offset: 4px; }
+
+/* Aviso abajo: no tapa la pantalla, no se va solo */
+.pw-bar {
+    position: fixed; z-index: 2147482000; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom)); margin: 0 auto; max-width: 720px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 20px;
+    padding: 10px 18px; background: var(--pw-bg); color: var(--pw-fg);
+    border-top: 2px solid var(--pw-accent); border-radius: 4px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.pw-bar--quiet { border-top-color: var(--pw-line); }
+
+/* Bloqueo por versión vieja: tapa todo, un solo botón */
+.pw-block {
+    position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; padding: 24px;
+    background: rgba(6, 12, 21, 0.92); color: var(--pw-fg);
+}
+.pw-block-box { display: grid; gap: 16px; max-width: 460px; }
+.pw-block-title { margin: 0; font-size: clamp(26px, 5vw, 34px); line-height: 1.05; font-weight: 600; letter-spacing: -0.02em; }
+
+/* Invitación a instalar (dentro de la pantalla del local) */
+.pw-install {
+    display: grid; gap: 10px; margin: 0 0 20px; padding: 16px 0 6px;
+    border-top: 1px solid var(--pw-line); color: var(--pw-fg);
+}
+.pw-install--strong { border-top: 2px solid var(--pw-accent); }
+.pw-install-title { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.pw-steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; font-size: 15px; line-height: 1.45; color: rgba(231, 243, 247, 0.82); }
+.pw-share { color: var(--pw-accent); font-weight: 600; }
+
+/* La pantalla del local tiene tema claro: la invitación lo respeta */
+.lc-root.theme-light .pw-install { --pw-fg: #0A1421; --pw-line: rgba(10, 20, 33, 0.16); --pw-accent: #2F78E8; }
+.lc-root.theme-light .pw-install .pw-text, .lc-root.theme-light .pw-install .pw-steps { color: rgba(10, 20, 33, 0.78); }
+.lc-root.theme-light .pw-install .pw-btn { color: #0A1421; text-decoration-color: rgba(10, 20, 33, 0.35); }
+.lc-root.theme-light .pw-install .pw-btn--main { color: #2F78E8; text-decoration-color: #2F78E8; }

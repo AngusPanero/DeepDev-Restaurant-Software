@@ -79,8 +79,16 @@ export class DeviceError extends Error {
     }
 }
 
+// Versión de esta build (AAAAMMDDHHmm, la pone Vite al compilar). El back puede
+// exigir una mínima (MIN_APP_BUILD): si esta es vieja responde 426 y la app
+// muestra "Tenés que actualizar" (src/pwa/PwaPrompt.tsx escucha el evento).
+declare const __APP_BUILD__: string | undefined; // lo define Vite (pwa.config.ts)
+export const APP_BUILD: string = typeof __APP_BUILD__ === "string" ? __APP_BUILD__ : "000000000000";
+export const APP_OUTDATED_EVENT = "dd:app-outdated";
+
 export async function parse(res: Response) {
     const data = await res.json().catch(() => ({}));
+    if (res.status === 426) window.dispatchEvent(new Event(APP_OUTDATED_EVENT));
     if (!res.ok) throw new DeviceError(res.status, typeof data?.code === "string" ? data.code : "ERROR", data);
     return data;
 }
@@ -99,7 +107,7 @@ export async function signedFetch<T>(keys: CryptoKeyPair, method: "GET" | "POST"
     const signedPath = url.pathname.slice(API_PREFIX.length) + url.search;
     const message = [method, signedPath, ts, nonce, bodyHash].join("\n");
     const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, keys.privateKey, enc.encode(message));
-    const headers: Record<string, string> = { "X-Device-Ts": ts, "X-Device-Nonce": nonce, "X-Device-Sig": b64url(sig) };
+    const headers: Record<string, string> = { "X-Device-Ts": ts, "X-Device-Nonce": nonce, "X-Device-Sig": b64url(sig), "X-App-Build": APP_BUILD };
     if (bodyStr) headers["Content-Type"] = "application/json";
     const res = await fetch(url, { method, credentials: "include", cache: "no-store", headers, body: bodyStr || undefined, signal: AbortSignal.timeout(15000) });
     return parse(res) as Promise<T>;
@@ -126,6 +134,7 @@ export function messageFor(err: unknown): string {
         case "PAIRING_LOCKED": return "Se pausó la vinculación por muchos intentos fallidos. Probá en 15 minutos.";
         case "DEVICE_SIGNATURE": return "El servidor no reconoce la firma de este equipo. Si se repite, pedile al dueño que lo revoque y vinculalo de nuevo.";
         case "DEVICE_REPLAY": return "Se repitió un pedido. Tocá Reintentar.";
+        case "APP_OUTDATED": return "Hay una versión nueva de la app y hace falta actualizar para seguir.";
         case "DEVICE_CLOCK": return "La hora de este equipo está mal. Activá “Fecha y hora automáticas” en los ajustes.";
         case "BRANCH_CLOSED": return "El local está cerrado al público: solo pueden entrar el encargado y el dueño.";
         case "RESTAURANT_DISABLED": return "El restaurante está desactivado temporalmente. Contactá a DeepDev.";

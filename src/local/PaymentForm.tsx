@@ -228,9 +228,10 @@ export function QrView({ keys, payment, currency, onClose, onFinal, onError }: {
 }
 
 // ── Lista de cobros (de una mesa o del día) con devoluciones para caja ───────
-export function PaymentsList({ keys, payments, currency, canRefund, onChanged, onError, showTable = false }: {
+export function PaymentsList({ keys, payments, currency, canRefund, onChanged, onError, showTable = false, onDetail }: {
     keys: CryptoKeyPair; payments: LedgerPayment[]; currency: string; canRefund: boolean;
     onChanged: () => void; onError: (e: unknown) => void; showTable?: boolean;
+    onDetail?: (p: LedgerPayment) => void; // caja: ver qué se cobró en esa mesa (solo mesas ya cerradas)
 }) {
     const [qr, setQr] = useState<LedgerPayment | null>(null);
     const [refund, setRefund] = useState<{ p: LedgerPayment; voidAll: boolean } | null>(null);
@@ -264,6 +265,7 @@ export function PaymentsList({ keys, payments, currency, canRefund, onChanged, o
                             <span className="lc-paylist-amount">{money(p.amountCents, currency)}{p.tipCents ? <span className="lc-meta"> + {money(p.tipCents, currency)}</span> : null}</span>
                             <div className="lc-paylist-acts">
                                 {p.status === "pending" && p.qr && <button type="button" className="lc-tp-act" onClick={() => setQr(p)}>Ver QR</button>}
+                                {onDetail && p.closed && <button type="button" className="lc-tp-act" onClick={() => onDetail(p)}>Ver mesa</button>}
                                 {canRefund && p.refundableCents > 0 && (
                                     <>
                                         <button type="button" className="lc-tp-act" onClick={() => setRefund({ p, voidAll: false })}>Devolver</button>
