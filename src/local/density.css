@@ -7,6 +7,12 @@
 
 /* Base */
 .lc-root .lc-top { min-height: 54px; padding-top: max(6px, env(safe-area-inset-top)); padding-bottom: 6px; }
+/* Solo en la app instalada (PWA): iOS dibuja la barra de estado encima del contenido y
+   difumina una franja un poco más alta que el safe area. El texto baja 14 px más para
+   quedar fuera de ese difuminado. En el navegador no cambia nada. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+    .lc-root .lc-top { padding-top: calc(env(safe-area-inset-top, 0px) + 14px); }
+}
 .lc-root .lc-kicker { font-size: 13px; }
 .lc-root .lc-who { font-size: clamp(14px, 1.1vw, 16px); gap: 18px; }
 .lc-root .lc-body { gap: clamp(14px, 2.4vh, 24px); padding-top: clamp(14px, 2.6vh, 28px); }

@@ -18,6 +18,14 @@ const MENU_REFRESH_MS = 5 * 60 * 1000;
 const READY_REFRESH_MS = 6000;
 // Quién pidió lo que es "para cualquiera" (el encargado, la caja o el dueño)
 const sharedBy = (items: Ready[]) => [...new Set(items.filter((r) => r.shared && r.sentBy).map((r) => r.sentBy!))].join(", ");
+// Camareros a cargo que no están conectados (por eso el aviso les llegó a todos)
+const offlineOf = (items: Ready[]) => [...new Set(items.flatMap((r) => (r.shared && r.offline) || []))].join(", ");
+const sharedWhy = (items: Ready[]) => {
+    const off = offlineOf(items);
+    if (off) return ` · ${off} sin conexión`;
+    const by = sharedBy(items);
+    return by ? ` · lo pidió ${by}` : "";
+};
 // Divisor plano │ mesa (en % del ancho), solo en pantalla grande y apaisada
 const WIDE = "(min-width: 1024px) and (orientation: landscape)";
 const SPLIT_KEY = "dd_sala_split";
@@ -25,8 +33,9 @@ const SPLIT = { def: 54, min: 30, max: 70 };
 const clampSplit = (v: number) => Math.round(Math.min(SPLIT.max, Math.max(SPLIT.min, v)) * 10) / 10;
 const readSplit = () => { try { const v = Number(localStorage.getItem(SPLIT_KEY)); return v >= SPLIT.min && v <= SPLIT.max ? v : SPLIT.def; } catch { return SPLIT.def; } };
 const saveSplit = (v: number) => { try { localStorage.setItem(SPLIT_KEY, String(v)); } catch { /* sin storage */ } };
-// shared: mesa del encargado, la caja o el dueño (ningún camarero a cargo): les llega a todos los camareros
-interface Ready { id: string; orderId: string; tableKey: string; tableLabel: string; name: string; qty: number; at: string; by?: string; shared?: boolean; sentBy?: string }
+// shared: ningún camarero a cargo conectado (mesa del encargado, la caja o el dueño, o el camarero
+// está sin conexión): les llega y les suena a todos. offline = los camareros a cargo que no están.
+interface Ready { id: string; orderId: string; tableKey: string; tableLabel: string; name: string; qty: number; at: string; by?: string; shared?: boolean; sentBy?: string; offline?: string[] }
 
 export function WaiterView({ keys, employeeId, employeeName = "", onError }: { keys: CryptoKeyPair; employeeId: string; employeeName?: string; onError: (e: unknown) => void }) {
     const [table, setTable] = useState<PickedTable | null>(null);
@@ -181,7 +190,7 @@ export function WaiterView({ keys, employeeId, employeeName = "", onError }: { k
                                 <button type="button" className="lc-ready-table" onClick={() => setTable({ key: g.tableKey, label: g.tableLabel, seats: 4 })}>Mesa {g.tableLabel}</button>
                                 <span className="lc-ready-items">
                                     {g.items.map((r) => `${r.qty > 1 ? `${r.qty}× ` : ""}${r.name}`).join(", ")}
-                                    {g.items.some((r) => r.shared) && <span className="lc-ready-shared"> · para cualquiera{sharedBy(g.items) ? ` · lo pidió ${sharedBy(g.items)}` : ""}</span>}
+                                    {g.items.some((r) => r.shared) && <span className="lc-ready-shared"> · para cualquiera{sharedWhy(g.items)}</span>}
                                 </span>
                                 <button type="button" className="lc-tp-act" onClick={() => setHidden((h) => new Set([...h, ...g.items.map((r) => r.id)]))}>Entendido</button>
                             </li>
