@@ -58,3 +58,7 @@
 @media (prefers-reduced-motion: reduce) {
     .lc-sheet, .lc-sheet-backdrop { transition: none; }
 }
+
+/* Con un modal de clave abierto adentro, la hoja deja de usar transform: si no, el modal
+   (position: fixed) queda atado a la hoja y el botón de confirmar cae fuera de la pantalla */
+.lc-sheet:has(.lc-pm-root) { transform: none !important; transition: none; }

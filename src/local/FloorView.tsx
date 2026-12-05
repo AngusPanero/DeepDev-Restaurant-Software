@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { PAY_LABELS, TABLE_STATES, durationText, minutesUntil, money, nextReservation, signedFetch, tableState, type PlanFloor, type PlanReservation, type PlanTable, type Shape, type TableSession, type TableState } from "./deviceApi";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { setClockOffset, useOutbox, type QueuedOp } from "./outbox";
+import { PAY_LABELS, TABLE_STATES, durationText, isNetOnline, minutesUntil, money, nextReservation, signedFetch, tableState, type PlanFloor, type PlanReservation, type PlanTable, type Shape, type TableSession, type TableState } from "./deviceApi";
 import "./floorView.css";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -103,14 +104,27 @@ export function FloorView({ keys, employeeId, selectedKey, refreshToken, onPick,
     const [, setTick] = useState(0);
     useEffect(() => { const id = window.setInterval(() => setTick((n) => n + 1), 30_000); return () => window.clearInterval(id); }, []);
 
+    const outbox = useOutbox();
+    const opsRef = useRef<QueuedOp[]>(outbox.ops);
+    opsRef.current = outbox.ops;
+    const skewRef = useRef(0);
     const load = useCallback(async (first: boolean) => {
         try {
             const d = await signedFetch<{ floors: PlanFloor[]; sessions: TableSession[]; currency: string; recentOrders?: RecentOrder[]; reservations?: PlanReservation[]; now?: string; soldOut?: string[] }>(keys, "GET", "/device/tables");
             const list = Array.isArray(d.floors) ? d.floors : [];
             const res = Array.isArray(d.reservations) ? d.reservations : [];
-            const sk = d.now ? new Date(d.now).getTime() - Date.now() : 0;
+            const live = isNetOnline(); // sin conexión, d es la foto guardada: su hora del servidor es vieja
+            const sk = live && d.now ? new Date(d.now).getTime() - Date.now() : skewRef.current;
+            if (live && d.now) setClockOffset(sk);
+            skewRef.current = sk;
+            // Mesas abiertas sin internet que el servidor todavía no conoce: se ven abiertas igual
+            const known = Array.isArray(d.sessions) ? d.sessions : [];
+            const extra = opsRef.current
+                .filter((o) => o.kind === "open" && o.tableKey && !known.some((x) => x.tableKey === o.tableKey))
+                .map((o): TableSession => ({ id: `local:${o.id}`, tableKey: o.tableKey!, tableLabel: o.tableLabel ?? "", guests: o.guests ?? 1, totalCents: 0, paidCents: 0, tipCents: 0, openedAt: new Date(o.at).toISOString(), openedBy: o.staffName }));
+            d.sessions = [...known, ...extra];
             setFloors(list);
-            setSessions(Array.isArray(d.sessions) ? d.sessions : []);
+            setSessions(d.sessions);
             setCurrency(d.currency || "EUR");
             setReservations(res);
             setSkew(Number.isFinite(sk) ? sk : 0);
@@ -125,6 +139,8 @@ export function FloorView({ keys, employeeId, selectedKey, refreshToken, onPick,
     }, [keys, employeeId, onError, onData]);
 
     useEffect(() => { load(true); }, [load]);
+    // Se abrió o subió algo de la cola: el plano se actualiza al instante
+    useEffect(() => { if (floors) load(false); }, [outbox.ops.length]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => { if (refreshToken) load(false); }, [refreshToken, load]);
     useEffect(() => {
         const id = window.setInterval(() => { if (document.visibilityState === "visible") load(false); }, REFRESH_MS);

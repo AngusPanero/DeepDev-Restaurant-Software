@@ -20,9 +20,13 @@ export interface Ordering {
 export interface Branch {
     id: string; name: string; timezone: string; languages: string[]; physicallyClosed: boolean; status: "active" | "inactive";
     address: { street: string; city: string; postalCode: string | null; country: Country }; ordering: Ordering;
+    floors: { key: string; name: string }[]; // plantas del plano
+    duplicateCheck: { windowMin: number; skipCategoryIds: string[] }; // aviso de pedido repetido (0 = apagado)
+    printRouting: { defaultPrinterId: string | null; routes: { floorKey: string; station: "cocina" | "barra"; printerId: string }[] };
 }
 export interface Printer {
     id: string; branchId: string; name: string; station: string; model: string; keyPrefix: string;
+    floorKeys: string[]; primary: boolean; // plantas que atiende (vacío = todas) y si es la principal de su estación
     status: "active" | "revoked"; lastSeenAt: string | null; lastJobAt: string | null; failedJobs: number;
 }
 export interface Employee { id: string; name: string; role: string; branchIds: string[]; active: boolean; pinLocked: boolean }

@@ -1,0 +1,19 @@
+/* Conflictos del modo sin internet */
+.lc-cf-badge { display: inline-flex; align-items: center; gap: 8px; }
+.lc-cf-count { display: inline-block; min-width: 22px; padding: 1px 6px; border-radius: 4px; text-align: center; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: #fff; background: var(--lc-danger, #E5614A); }
+.lc-cf-badge--on { color: var(--lc-danger, #E5614A); }
+.lc-cf-badge--on .lc-cf-count { animation: lc-cf-blink 1.1s ease-in-out infinite; }
+@keyframes lc-cf-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .lc-cf-badge--on .lc-cf-count { animation: none; } }
+
+.lc-cf { display: grid; gap: 16px; }
+.lc-cf-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.lc-cf-item { display: grid; gap: 6px; padding: 14px 0; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-cf-item--done { opacity: 0.7; }
+.lc-cf-head { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.lc-cf-kind { font-weight: 600; color: var(--lc-danger, #E5614A); }
+.lc-cf-text { margin: 0; line-height: 1.45; }
+.lc-cf-recent summary { cursor: pointer; padding: 8px 0; opacity: 0.72; }
+.lc-cf-note { display: grid; gap: 4px; margin: 4px 0 10px; }
+.lc-cf-note input { font: inherit; font-size: 16px; color: inherit; background: transparent; border: 0; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.3); padding: 8px 2px; min-height: 44px; }
+.lc-cf-note input:focus { outline: none; border-bottom-color: var(--lc-accent); }

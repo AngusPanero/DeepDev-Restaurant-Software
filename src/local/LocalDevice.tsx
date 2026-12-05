@@ -6,9 +6,11 @@ import { EncargadoDashboard } from "../encargado/EncargadoDashboard";
 import { DashboardCocina } from "../cocina/DashboardCocina";
 import { Keypad } from "./PinModal";
 import { InstallHint, PwaUpdater } from "../pwa/PwaPrompt";
+import { cachePut, cachedSince, clearLocalData, flushOutbox, setOutboxStaff, useOutbox, OUTBOX_EVENT } from "./outbox";
+import { ConflictsBadge } from "./Conflicts";
 // Densidad compacta: va al final para pisar solo los tamaños
 import "./density.css";
-import { setBranchTimezone,
+import { NET_EVENT, hhmm, isNetOnline, setBranchTimezone,
     API, APP_BUILD, DeviceError, ROLE_LABELS, clearKeys, loadKeys, messageFor, parse, saveKeys, signedFetch,
     type Current, type Me, type StaffItem,
 } from "./deviceApi";
@@ -38,13 +40,41 @@ const installedLabel = () =>
         ? "abierto desde el ícono de la pantalla de inicio" : "abierto en el navegador";
 
 // ── Piezas ────────────────────────────────────────────────────────────────────
+// ¿Hay conexión con el servidor? (se actualiza con cada pedido real: deviceApi NET_EVENT)
+function useNetOnline() {
+    const [online, setOnline] = useState(isNetOnline());
+    useEffect(() => {
+        const on = (e: Event) => setOnline(!!(e as CustomEvent<{ online: boolean }>).detail?.online);
+        window.addEventListener(NET_EVENT, on);
+        return () => window.removeEventListener(NET_EVENT, on);
+    }, []);
+    return online;
+}
+
 function Shell({ top, children }: { top?: ReactNode; children: ReactNode }) {
     const { theme } = UseTheme();
+    const online = useNetOnline();
+    const box = useOutbox();
+    const since = cachedSince();
     return (
         <main className={`lc-root ${theme === "light" ? "theme-light" : "theme-dark"}`}>
             {/* App instalable: guarda la app en el equipo y avisa cuando hay versión nueva */}
             <PwaUpdater />
             {top && <header className="lc-top">{top}</header>}
+            {!online && (
+                <p className="lc-net-off" role="status">
+                    <strong>Sin conexión con el servidor.</strong> Lo que cargues se guarda en este equipo y se sube solo cuando vuelva. Cobrar no se puede. Avisá en cocina y barra de palabra.
+                    {box.pending > 0 && <> <strong>{box.pending} {box.pending === 1 ? "cambio espera" : "cambios esperan"} para subir.</strong></>}
+                    {since > 0 && <> Datos de las {hhmm(new Date(since).toISOString())}.</>}
+                </p>
+            )}
+            {online && (box.pending > 0 || box.failed > 0) && (
+                <p className="lc-net-sync" role="status">
+                    {box.pending - box.waitingOther > 0 && <>Subiendo {box.pending - box.waitingOther} {box.pending - box.waitingOther === 1 ? "cambio guardado" : "cambios guardados"} sin internet… </>}
+                    {box.waitingOther > 0 && <>{box.waitingOther} {box.waitingOther === 1 ? "cambio espera" : "cambios esperan"} a que vuelva a entrar {box.others.join(", ")} en este equipo. </>}
+                    {box.failed > 0 && <strong>{box.failed} no se {box.failed === 1 ? "pudo" : "pudieron"} subir: mirá la mesa y avisá al encargado.</strong>}
+                </p>
+            )}
             <div className="lc-body">{children}</div>
         </main>
     );
@@ -74,6 +104,7 @@ export default function LocalDevice() {
     // Equipo sin vincular o revocado → se borra la llave y se pide código
     const toPairing = useCallback(async () => {
         await clearKeys();
+        await clearLocalData(); // nada del local queda guardado en un equipo desvinculado
         setKeys(null); setMe(null); setWho(null); setPin(""); setCode("");
         setStage("pair");
     }, []);
@@ -141,6 +172,32 @@ export default function LocalDevice() {
         return () => window.clearInterval(id);
     }, [stage, keys, me?.current, refresh]);
 
+    // Sin conexión: cada 5 s se prueba si volvió (con internet, los pedidos de siempre ya lo miden)
+    const online = useNetOnline();
+    // Quién está en el equipo (lo guardado sin internet sube con la sesión de quien lo hizo)
+    const current = me?.current ?? null;
+    useEffect(() => { setOutboxStaff(current ? { id: current.id, name: current.name } : null); }, [current?.id, current?.name]);
+    // La foto de "quién está" se guarda al entrar y al salir: si se recarga sin internet, sigue la misma persona
+    useEffect(() => { if (me && online) void cachePut("/device/me", me); }, [me, online]);
+    // Subir lo guardado: al volver la conexión, al guardar algo nuevo y cada 15 s mientras haya algo
+    useEffect(() => {
+        if (!online || !keys || !current) return;
+        let t = 0;
+        const go = () => { window.clearTimeout(t); t = window.setTimeout(() => { flushOutbox(keys).catch(() => { /* se reintenta */ }); }, 400); };
+        go();
+        window.addEventListener(OUTBOX_EVENT, go);
+        const id = window.setInterval(go, 15_000);
+        return () => { window.clearTimeout(t); window.clearInterval(id); window.removeEventListener(OUTBOX_EVENT, go); };
+    }, [online, keys, current?.id]);
+    useEffect(() => {
+        if (online || !keys) return;
+        const id = window.setInterval(() => { signedFetch(keys, "GET", "/device/me").catch(() => { /* sigue sin conexión */ }); }, 5_000);
+        return () => window.clearInterval(id);
+    }, [online, keys]);
+    // Salir sin internet: después no se puede volver a entrar (el PIN lo verifica el servidor), así que se pregunta
+    const [askLogout, setAskLogout] = useState(false);
+    const askOrLogout = () => { if (isNetOnline()) logout(); else setAskLogout(true); };
+
     // Inactividad: el servidor corta a los N min; acá se cierra la pantalla un poco antes
     const logout = useCallback(async (msg?: string) => {
         if (!keys) return;
@@ -160,7 +217,8 @@ export default function LocalDevice() {
         window.addEventListener("pointerdown", touch);
         window.addEventListener("keydown", touch);
         const limit = Math.max(1, me.current.idleMinutes - 0.5) * 60_000;
-        const id = window.setInterval(() => { if (Date.now() - lastTouch.current > limit) logout("Se cerró tu sesión por inactividad."); }, 10_000);
+        // Sin conexión no se cierra sola: después nadie podría volver a entrar. Se cierra cuando vuelve.
+        const id = window.setInterval(() => { if (isNetOnline() && Date.now() - lastTouch.current > limit) logout("Se cerró tu sesión por inactividad."); }, 10_000);
         return () => { window.removeEventListener("pointerdown", touch); window.removeEventListener("keydown", touch); window.clearInterval(id); };
     }, [me?.current, logout]);
 
@@ -274,8 +332,19 @@ export default function LocalDevice() {
             <p className="lc-kicker"><span>{me.restaurant.name}</span> / {me.branch.name} · {me.device.name}</p>
             {me.current && (
                 <div className="lc-who">
+                    {["caja", "encargado", "admin"].includes(me.current.role) && keys && <ConflictsBadge keys={keys} />}
                     <span>{me.current.name} <span className="lc-dim">· {ROLE_LABELS[me.current.role]}</span></span>
-                    <button type="button" className="lc-line" onClick={() => logout()}>{isCaja ? "Cambiar de turno" : "Salir"}</button>
+                    <button type="button" className="lc-line" onClick={askOrLogout}>{isCaja ? "Cambiar de turno" : "Salir"}</button>
+                </div>
+            )}
+            {me.current && askLogout && (
+                <div className="lc-net-ask" role="alertdialog" aria-labelledby="lc-net-ask-t">
+                    <p id="lc-net-ask-t" className="lc-net-ask-title">Estás sin internet</p>
+                    <p className="lc-text">Si salís, no vas a poder volver a entrar con tu clave hasta que vuelva la conexión. Lo que tengas cargado sin enviar se pierde.</p>
+                    <div className="lc-net-ask-acts">
+                        <button type="button" className="lc-line lc-line--main" onClick={() => setAskLogout(false)}>Quedarme</button>
+                        <button type="button" className="lc-line" onClick={() => { setAskLogout(false); logout(); }}>Salir igual</button>
+                    </div>
                 </div>
             )}
         </>

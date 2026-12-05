@@ -167,7 +167,6 @@
 @media (max-width: 760px) {
     .lc-split { grid-template-columns: minmax(0, 1fr); }
     .lc-keypad { width: 100%; }
-    
 }
 @media (max-height: 560px) and (orientation: landscape) {
     .lc-body { padding-top: 16px; }
@@ -181,3 +180,13 @@
 /* Motivo por el que se pide código otra vez */
 .lc-why { max-width: 52ch; padding-left: 12px; border-left: 2px solid var(--lc-danger); color: rgba(var(--lc-fg-rgb), 0.75); }
 .lc-why span { color: rgba(var(--lc-fg-rgb), 0.5); }
+
+/* Sin conexión con el servidor */
+.lc-net-off { margin: 0; padding: 10px max(16px, env(safe-area-inset-left)); background: color-mix(in srgb, var(--lc-danger, #E5614A) 16%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--lc-danger, #E5614A) 45%, transparent); font-size: 14px; line-height: 1.4; }
+.lc-net-off strong { font-weight: 600; color: var(--lc-danger, #E5614A); }
+.lc-net-ask { grid-column: 1 / -1; display: grid; gap: 8px; padding: 14px 0 4px; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-net-ask-title { margin: 0; font-weight: 600; color: var(--lc-danger, #E5614A); }
+.lc-net-ask .lc-text { margin: 0; max-width: 60ch; }
+.lc-net-ask-acts { display: flex; flex-wrap: wrap; gap: 20px; }
+.lc-net-sync { margin: 0; padding: 8px max(16px, env(safe-area-inset-left)); border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); font-size: 14px; line-height: 1.4; opacity: 0.9; }
+.lc-net-sync strong { font-weight: 600; color: var(--lc-danger, #E5614A); }

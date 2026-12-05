@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { OrderComposer } from "./OrderComposer";
 import { PaymentForm, PaymentsList, QrView } from "./PaymentForm";
 import { MoveForm, type MovePreselect } from "./MoveForm";
@@ -9,8 +9,10 @@ import { Sheet } from "./Sheet";
 import { ClubPanel, loadClubConfig } from "./ClubPanel";
 import { PriceForm } from "../encargado/PriceForm";
 import { SignerField, signerBody, signerReady, type SignerValue } from "../encargado/SignerField";
-import { DeviceError, PAY_LABELS, TABLE_STATES, VOID_REASONS, activeQty, durationText, hhmm, messageFor, minutesUntil, money, nextReservation, opId, signedFetch, tableState, type DeviceMenu, type ClubConfig, type PrintStation, type ReprintTicket, STATION_LABELS, type DraftLine, type LedgerPayment, type Order, type OrderLine, type PlanReservation, type Receipt, type Signer, type TableSession, type TableSpecial } from "./deviceApi";
+import { DeviceError, PAY_LABELS, TABLE_STATES, VOID_REASONS, activeQty, durationText, hhmm, messageFor, minutesUntil, money, nameIn, nextReservation, opId, signedFetch, tableState, type DeviceMenu, type ClubConfig, type PrintStation, type ReprintTicket, type DuplicateRepeat, STATION_LABELS, type DraftLine, type LedgerPayment, type Order, type OrderLine, type PlanReservation, type Receipt, type Signer, type TableSession, type TableSpecial } from "./deviceApi";
 import type { PickedTable } from "./FloorView";
+import { draftSig, printTargets } from "./printRouting";
+import { applyPendingToOrders, cacheGet, dropOp, failText, isOfflineError, localOpen, pendingForTable, retryOp, sendOrQueue, useNetOnline, useOutbox, type QueuedOp } from "./outbox";
 import "./tablePanel.css";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -28,7 +30,8 @@ const REFRESH_MS = 8000;
 
 // En la caja (desk): quién puede firmar, quién está adentro y si puede cambiar precios
 export interface DeskInfo { signers: Signer[]; currentId: string; canEditPrice: boolean }
-type Sheet = { kind: "move"; preselect: MovePreselect } | { kind: "price"; orderId: string; line: OrderLine } | { kind: "reprint"; order: Order; n: number } | null;
+type Sheet = { kind: "move"; preselect: MovePreselect } | { kind: "price"; orderId: string; line: OrderLine } | { kind: "reprint"; order: Order; n: number }
+    | { kind: "info"; orderId: string; lineId?: string } | null;
 
 export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onClose, onError, desk, prefKey, split, savedDraft, onKeepSaved, onDiscardSaved, reservations, skewMs = 0 }: {
     keys: CryptoKeyPair; table: PickedTable; menu: DeviceMenu | null; draft: DraftLine[]; setDraft: (d: DraftLine[]) => void;
@@ -56,19 +59,40 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     const [noShow, setNoShow] = useState<PlanReservation | null>(null); // modal de clave para "No vino"
     const currency = menu?.currency ?? "EUR";
     const tk = encodeURIComponent(table.key);
+    // Sin internet: lo guardado en el equipo que todavía no subió
+    const box = useOutbox();
+    const online = useNetOnline();
+    const pend = pendingForTable(box.ops, table.key);
+    const lo = localOpen(box.ops, table.key);
+    const opsRef = useRef<QueuedOp[]>(box.ops);
+    opsRef.current = box.ops;
 
     const load = useCallback(async () => {
         try {
             const d = await signedFetch<{ session: TableSession | null; orders: Order[]; reservation?: TableSpecial | null }>(keys, "GET", `/device/tables/${tk}`);
-            setSession(d.session);
-            setOrders(d.orders || []);
+            // Mesa abierta sin internet que el servidor todavía no conoce: se muestra abierta igual
+            const open = localOpen(opsRef.current, table.key);
+            setSession(d.session ?? (open ? localSession(open, table.label) : null));
+            setOrders(applyPendingToOrders(d.orders || [], opsRef.current, table.key));
             setTableSpecial(d.reservation ?? null);
             setLoaded(true);
         } catch (e) {
+            // Sin internet y sin foto guardada de ESTA mesa: se usa lo que dice el plano guardado
+            if (isOfflineError(e)) {
+                const plan = await cacheGet<{ sessions?: TableSession[] }>("/device/tables");
+                const open = localOpen(opsRef.current, table.key);
+                const known = plan?.sessions?.find((x) => x.tableKey === table.key) ?? null;
+                setSession(known ?? (open ? localSession(open, table.label) : null));
+                setOrders([]);
+                setLoaded(true);
+                return;
+            }
             onError(e);
             if (!loaded) setError(messageFor(e));
         }
-    }, [keys, tk, onError, loaded]);
+    }, [keys, tk, onError, loaded, table.key, table.label]);
+    // Cambió la cola (se guardó algo o ya subió): volver a mostrar con lo pendiente encima
+    useEffect(() => { if (loaded) load(); }, [box.ops.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         setLoaded(false); setSession(null); setOrders([]); setError(null); setOk(null); setTableSpecial(null);
@@ -80,7 +104,11 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
         return () => window.clearInterval(id);
     }, [load]);
     // Pestaña inicial: si hay algo en la vista previa o la mesa está vacía, a agregar
-    useEffect(() => { if (loaded) setTab(draft.length || !orders.length ? "agregar" : "cuenta"); }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+    // (con comandas esperando subir sin internet, a la cuenta: ahí se ven)
+    useEffect(() => {
+        const waiting = pendingForTable(opsRef.current, table.key).some((o) => o.kind !== "open" && o.kind !== "drop");
+        if (loaded) setTab(draft.length || (!orders.length && !waiting) ? "agregar" : "cuenta");
+    }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const act = async (fn: () => Promise<void>, done?: string) => {
         setBusy(true); setError(null); setOk(null);
@@ -99,8 +127,18 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     };
 
     const open = () => act(async () => {
-        const d = await signedFetch<{ upcoming?: { startAt: string; name: string; guests: number; special: string | null } | null }>(keys, "POST", `/device/tables/${tk}/open`, { guests });
+        const id = opId();
+        const r = await sendOrQueue<{ upcoming?: { startAt: string; name: string; guests: number; special: string | null } | null }>(keys, {
+            id, kind: "open", path: `/device/tables/${tk}/open`, body: { guests, clientOpId: id },
+            tableKey: table.key, tableLabel: table.label, guests, label: `Abrir la mesa ${table.label} (${guests} pers.)`,
+        });
         setTab("agregar");
+        if (r.queued) {
+            setSession(localSession(r.op, table.label));
+            setOk(`Mesa ${table.label} abierta sin internet: se sube sola cuando vuelva la conexión.`);
+            return;
+        }
+        const d = r.data;
         // Reserva en la próxima hora: se abre igual, pero queda dicho hasta cuándo
         if (d.upcoming) setOk(`Mesa abierta. Hay una reserva a las ${hhmm(d.upcoming.startAt)} (${d.upcoming.name}, ${d.upcoming.guests} pers.${d.upcoming.special ? ` · Evento` : ""}): liberala antes de esa hora.`);
     });
@@ -126,39 +164,87 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     const [sendOp, setSendOp] = useState(opId);
     // Recibo impreso y nada pagado: antes de sumar se pregunta (el back también lo exige)
     const [askPending, setAskPending] = useState(false);
+    // Parte de la comanda ya se pidió para esta mesa hace poco: se pregunta antes de mandarla.
+    // Se guarda la firma usada para no pedir la clave de nuevo al confirmar.
+    const [dupAsk, setDupAsk] = useState<{ repeats: DuplicateRepeat[]; signer: Record<string, unknown>; confirmed: boolean } | null>(null);
+    // Comandera elegida a mano para esta comanda (por estación); se borra al enviar
+    const [printPick, setPrintPick] = useState<Partial<Record<PrintStation, string>>>({});
+    const targets = menu && draft.length ? printTargets(draft, menu, session?.floorKey, printPick) : [];
+    // Si cambia la vista previa, el aviso de repetidos ya no corresponde
+    useEffect(() => { setDupAsk(null); }, [draft]);
     const receiptPending = !!session?.billRequest && session.paidCents === 0;
+    // Sin internet: antes de guardar la comanda se avisa en un cartel (cocina y barra no la reciben)
+    const [offlineAsk, setOfflineAsk] = useState<{ signer: Record<string, unknown>; confirmed: boolean } | null>(null);
+    // Se cortó justo al enviar: quedó guardada; se avisa igual con el cartel
+    const [offlineSaved, setOfflineSaved] = useState(false);
     const send = (confirmed = false) => {
         if (desk && !signerReady(sendSigner, desk.currentId)) return setError("Falta la clave de quien envía la comanda.");
-        if (receiptPending && !confirmed) { setAskPending(true); return; }
+        if (receiptPending && !confirmed && online) { setAskPending(true); return; }
         const signer = desk ? signerBody(sendSigner, desk.currentId) : {};
         if (desk) setSendSigner((v) => ({ ...v, pin: "" }));
         setAskPending(false);
+        if (!online) { setOfflineAsk({ signer, confirmed }); return; }
         return sendNow(signer, confirmed);
     };
-    const sendNow = async (signer: Record<string, unknown>, confirmed: boolean) => {
+    // "Quitar los repetidos": saca de la vista previa lo que ya se pidió (un menú sale entero)
+    const dropRepeats = () => {
+        if (!dupAsk) return;
+        const sigs = new Set(dupAsk.repeats.map((x) => x.sig));
+        const instances = new Set(draft.filter((d) => d.set && sigs.has(draftSig(d) ?? "")).map((d) => d.set!.instanceKey));
+        const left = draft.filter((d) => !(d.set ? instances.has(d.set.instanceKey) : sigs.has(draftSig(d) ?? "")));
+        setDraft(left);
+        setDupAsk(null);
+        setOk(left.length ? "Saqué lo repetido. Revisá y enviá el resto." : "Saqué lo repetido: no quedó nada para enviar.");
+    };
+    const sendNow = async (signer: Record<string, unknown>, confirmed: boolean, confirmDuplicate = false) => {
         setBusy(true); setError(null); setOk(null);
+        const picks = Object.entries(printPick).filter(([, id]) => !!id).map(([station, printerId]) => ({ station, printerId }));
+        const local = !!session?.id.startsWith("local:");
+        // Lo que se guarda si no hay conexión: sin la clave de quien firma (nunca se guarda un PIN)
+        const body = {
+            clientOpId: sendOp,
+            ...(confirmed ? { confirmPending: true } : {}),
+            ...(confirmDuplicate ? { confirmDuplicate: true } : {}),
+            ...(picks.length ? { print: picks } : {}),
+            // Cuenta que se veía: si al subir la mesa ya es otra cuenta, no se suma sola
+            ...(session && !local ? { sessionId: session.id } : {}),
+            lines: draft.map((d) => ({
+                itemId: d.itemId, qty: d.qty, options: d.options,
+                ...(d.note ? { note: d.note } : {}), ...(d.hold ? { hold: true } : {}), ...(d.set ? { set: d.set } : {}),
+                ...(d.res ? { res: { itemKey: d.res.itemKey } } : {}),
+            })),
+        };
+        // Para mostrar mientras espera subir: cada plato suelto y cada menú una vez
+        const seenSets = new Set<string>();
+        const names = draft.filter((d) => !d.set || (!seenSets.has(d.set.instanceKey) && !!seenSets.add(d.set.instanceKey))).map((d) => ({ name: draftName(d, menu), qty: d.set ? 1 : d.qty }));
         try {
-            await signedFetch(keys, "POST", `/device/tables/${tk}/orders`, {
-                ...signer,
-                clientOpId: sendOp,
-                ...(confirmed ? { confirmPending: true } : {}),
-                lines: draft.map((d) => ({
-                    itemId: d.itemId, qty: d.qty, options: d.options,
-                    ...(d.note ? { note: d.note } : {}), ...(d.hold ? { hold: true } : {}), ...(d.set ? { set: d.set } : {}),
-                    ...(d.res ? { res: { itemKey: d.res.itemKey } } : {}),
-                })),
+            const r = await sendOrQueue(keys, {
+                id: sendOp, kind: "order", path: `/device/tables/${tk}/orders`, body, liveBody: { ...signer, ...body },
+                tableKey: table.key, tableLabel: table.label, lines: names,
+                label: `Comanda · ${names.map((n) => `${n.qty}× ${n.name}`).join(", ")}`.slice(0, 200),
+                ...(local && lo ? { dependsOn: lo.id } : {}),
             });
             setDraft([]);
             setSendOp(opId());
+            setPrintPick({});
+            setDupAsk(null);
             setTab("cuenta");
-            setOk(confirmed ? "Comanda enviada. La mesa salió de “Esperando cobro”." : "Comanda enviada.");
+            if (r.queued) {
+                // Si ya se avisó antes de enviar no hace falta repetir; si se cortó en el medio, cartel
+                if (!offlineAsk) setOfflineSaved(true);
+                setOfflineAsk(null);
+            } else setOk(confirmed ? "Comanda enviada. La mesa salió de “Esperando cobro”." : "Comanda enviada.");
             onChanged();
         } catch (e) {
             // Otro equipo imprimió el recibo mientras tanto: se pregunta acá
             if (e instanceof DeviceError && e.code === "BILL_PENDING") setAskPending(true);
+            else if (e instanceof DeviceError && e.code === "DUPLICATE_SUSPECT" && Array.isArray(e.data.repeats)) {
+                setDupAsk({ repeats: e.data.repeats as DuplicateRepeat[], signer, confirmed });
+            }
             else { setError(messageFor(e)); onError(e); }
         } finally {
             setBusy(false);
+            setOfflineAsk(null);
             load();
         }
     };
@@ -191,13 +277,21 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     };
     const sheetDone = (msg: string) => { setSheet(null); setOk(msg); setError(null); onChanged(); load(); };
     const fire = (ids: string[], label: string) => act(async () => {
-        await signedFetch(keys, "POST", `/device/tables/${tk}/lines/fire`, { lineIds: ids });
-    }, `${label}: marchado.`);
+        const r = await sendOrQueue(keys, {
+            id: opId(), kind: "fire", path: `/device/tables/${tk}/lines/fire`, body: { lineIds: ids }, okCodes: ["NOTHING_CHANGED"],
+            tableKey: table.key, tableLabel: table.label, label: `Marchar: ${label}`,
+        });
+        if (r.queued) setOrders((os) => os.map((o) => ({ ...o, lines: o.lines.map((l) => (ids.includes(l.id) ? { ...l, held: false } : l)) })));
+    }, online ? `${label}: marchado.` : `${label}: marchado sin internet. Avisá en cocina de palabra.`);
     const markServed = async (ids: string[], served: boolean) => {
-        // Optimista: se marca al instante y se confirma con el servidor
+        // Optimista: se marca al instante y se confirma con el servidor (o se guarda si no hay conexión)
         setOrders((os) => os.map((o) => ({ ...o, lines: o.lines.map((l) => (ids.includes(l.id) ? { ...l, served: served ? { at: new Date().toISOString(), by: "" } : null } : l)) })));
+        const names = orders.flatMap((o) => o.lines).filter((l) => ids.includes(l.id)).map((l) => l.name);
         try {
-            await signedFetch(keys, "POST", `/device/tables/${tk}/lines/served`, { lineIds: ids, served });
+            await sendOrQueue(keys, {
+                id: opId(), kind: "served", path: `/device/tables/${tk}/lines/served`, body: { lineIds: ids, served }, okCodes: ["NOTHING_CHANGED"],
+                tableKey: table.key, tableLabel: table.label, label: `${served ? "Servido" : "Sin servir"}: ${names.join(", ")}`.slice(0, 200),
+            });
         } catch (e) {
             setError(messageFor(e));
             onError(e);
@@ -331,7 +425,8 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
             <button type="button" className="lc-line lc-line--main" disabled={busy} onClick={open}>Abrir mesa</button>
         </div>
     );
-    const summary = session && (
+    // Total, abonado y resta: en la caja siempre a la vista; en el camarero solo en "Cobrar"
+    const totals = session && (
         <>
             {session.discount && (
                 <p className="lc-tp-discount">
@@ -344,6 +439,10 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
                 <div><dt>Abonado</dt><dd>{money(session.paidCents, currency)}</dd></div>
                 <div className={due ? "lc-tp-due" : "lc-tp-paid"}><dt>Resta</dt><dd>{money(due, currency)}</dd></div>
             </dl>
+        </>
+    );
+    const summary = session && (
+        <>
             {/* Estado de la mesa + recibo (imprimirlo la deja "esperando cobro") */}
             <div className={`lc-tp-bill lc-st--${tableState(session)}`}>
                 <p className="lc-tp-bill-state"><span className="lc-legend-dot" aria-hidden="true" />{TABLE_STATES[tableState(session)]}
@@ -367,7 +466,22 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     const composer = session && (menu
         ? <OrderComposer key={tableSpecial?.id ?? "carta"} menu={menu} draft={draft} setDraft={setDraft} sending={busy} onSend={() => send()} prefKey={prefKey} quick={!!desk}
             special={tableSpecial?.special ?? null} reservationId={tableSpecial?.id}
-            footExtra={(askPending || desk) ? <>
+            footExtra={(askPending || desk || dupAsk || targets.length > 0) ? <>
+                {dupAsk && (
+                    <div className="lc-tp-pending lc-tp-dup" role="alertdialog" aria-label="Pedido repetido">
+                        <ul className="lc-tp-dup-list">
+                            {dupAsk.repeats.map((x) => (
+                                <li key={x.sig}><strong>{x.prevQty}× {x.name}</strong> ya se pidió para la mesa {table.label} {x.minutesAgo < 1 ? "hace menos de un minuto" : `hace ${x.minutesAgo} min`}{x.by ? ` (${x.by})` : ""}.</li>
+                            ))}
+                        </ul>
+                        <p className="lc-tp-pending-text">¿Lo pidió de nuevo o es el mismo pedido hecho a otro camarero?</p>
+                        <div className="lc-tp-pending-actions">
+                            <button type="button" className="lc-line lc-line--main" disabled={busy} onClick={dropRepeats}>Quitar los repetidos</button>
+                            <button type="button" className="lc-line" disabled={busy} onClick={() => sendNow(dupAsk.signer, dupAsk.confirmed, true)}>Es otra ronda, enviar</button>
+                        </div>
+                    </div>
+                )}
+                {targets.length > 0 && <PrintPreview targets={targets} picks={printPick} onPick={setPrintPick} />}
                 {askPending && (
                     <div className="lc-tp-pending" role="alertdialog" aria-label="Recibo pendiente de pago">
                         <p className="lc-tp-pending-text">Ya se imprimió el recibo y la mesa no pagó nada. Si sumás esto, la mesa sale de “Esperando cobro” y el recibo queda viejo.</p>
@@ -386,20 +500,45 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
             currency={currency} desk={desk ? { signers: desk.signers, currentId: desk.currentId } : undefined}
             onDone={sheetDone} onClose={() => setSheet(null)} onError={onError} />
     );
+    const waitingOps = pend.filter((o) => o.kind !== "drop");
+    // Cuenta "por producto": suma las unidades iguales de todas las comandas (solo para mirar)
+    const [byProduct, setByProduct] = useState(false);
+    const pendingBlock = waitingOps.length > 0 && (
+        <section className="lc-tp-pend" aria-label="Pendiente de subir">
+            <p className="lc-tp-label">{online ? "Subiendo lo guardado sin internet" : "Guardado sin internet · se sube cuando vuelva"}</p>
+            <ul className="lc-tp-pend-list">
+                {waitingOps.map((o) => (
+                    <li key={o.id} className={o.status === "failed" ? "lc-tp-pend--fail" : ""}>
+                        <span className="lc-tp-pend-text">
+                            {o.label}
+                            <span className="lc-meta"> · {hhmm(new Date(o.at).toISOString())} · {o.staffName}</span>
+                            {o.status === "failed" && <span className="lc-tp-pend-why">No se pudo subir: {failText(o.error)}. Ya se avisó al encargado.</span>}
+                        </span>
+                        <span className="lc-tp-pend-acts">
+                            {o.status === "failed" && <button type="button" className="lc-tp-act" onClick={() => retryOp(o.id)}>Reintentar</button>}
+                            <button type="button" className="lc-tp-act" onClick={() => dropOp(o.id)}>Quitar</button>
+                        </span>
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
     const cuenta = session && (
         <div className="lc-tp-orders">
-            {!orders.length && <p className="lc-meta">Todavía no se envió ninguna comanda.</p>}
-            {movable && (
-                <div className="lc-tp-movebar">
-                    <button type="button" className="lc-line" onClick={() => setSheet({ kind: "move", preselect: { kind: "all" } })}>Mover a otra mesa…</button>
-                    <span className="lc-meta">Toda la cuenta o ítems puntuales, si se cargó en la mesa equivocada.</span>
+            {pendingBlock}
+            {!orders.length && !waitingOps.length && <p className="lc-meta">Todavía no se envió ninguna comanda.</p>}
+            {orders.some((o) => o.lines.some((l) => activeQty(l) > 0)) && (
+                <div className="lc-tp-viewbar">
+                    <button type="button" className="lc-line" aria-pressed={byProduct} onClick={() => setByProduct(!byProduct)}>
+                        {byProduct ? "Ver por comanda" : "Ver totales por producto"}
+                    </button>
                 </div>
             )}
-            {/* Seguimiento de servicio (qué salió, qué marchar): es del camarero, no se muestra en la caja */}
-            {!desk && live.length > 0 && (
+            {/* Seguimiento de servicio (qué marchar, qué falta servir): solo si hay algo; no se muestra en la caja */}
+            {!desk && live.length > 0 && (toServe.length > 0 || heldGroups.size > 0) && (
                 <div className="lc-tp-track">
                     <p className="lc-tp-label">
-                        {toServe.length ? `Falta servir ${toServe.reduce((n, l) => n + activeQty(l), 0)}` : "Todo lo que está en marcha ya salió"}
+                        {toServe.length ? `Falta servir ${toServe.reduce((n, l) => n + activeQty(l), 0)}` : "En espera"}
                         {heldGroups.size ? ` · en espera ${[...heldGroups.values()].reduce((n, ids) => n + ids.length, 0)}` : ""}
                     </p>
                     <div className="lc-tp-track-actions">
@@ -410,29 +549,23 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
                     </div>
                 </div>
             )}
-            {orders.map((o, i) => (
+            {byProduct && <ProductTotals orders={orders} currency={currency} service={!desk} />}
+            {!byProduct && orders.map((o, i) => (
                 <article key={o.id} className="lc-tp-order">
                     <div className="lc-tp-order-bar">
-                        <p className="lc-tp-order-head">Comanda {i + 1} · {hhmm(o.sentAt)} · {o.sentBy}{o.movedFrom ? ` · vino de mesa ${o.movedFrom.tableLabel}` : ""}</p>
+                        <button type="button" className="lc-tp-order-head lc-tp-order-open" onClick={() => setSheet({ kind: "info", orderId: o.id })} aria-label={`Comanda ${i + 1}: ver el detalle`}>
+                            Comanda {i + 1} · {hhmm(o.sentAt)}
+                        </button>
                         <div className="lc-tp-order-acts">
                             {o.lines.some((l) => l.kind !== "set" && activeQty(l) > 0) && (
                                 <button type="button" className="lc-tp-act" onClick={() => setSheet({ kind: "reprint", order: o, n: i + 1 })}>Reimprimir</button>
                             )}
-                            {o.lines.some((l) => activeQty(l) > 0) && !o.lines.some((l) => l.special) && (
-                                <button type="button" className="lc-tp-act" onClick={() => setSheet({ kind: "move", preselect: { kind: "order", orderId: o.id } })}>Mover comanda</button>
-                            )}
                         </div>
                     </div>
-                    {(o.reprints?.length ?? 0) > 0 && (
-                        <p className="lc-meta lc-tp-reprinted">
-                            Reimpresa {o.reprints!.length === 1 ? "1 vez" : `${o.reprints!.length} veces`} · última {hhmm(o.reprints![o.reprints!.length - 1].at)} · {o.reprints![o.reprints!.length - 1].by}
-                            {" · "}{o.reprints![o.reprints!.length - 1].stations.map((st) => (st === "barra" ? "salón" : "cocina")).join(" y ")}
-                        </p>
-                    )}
                     <ul className="lc-tp-lines">
-                        {o.lines.map((l) => <SentLine key={l.id} keys={keys} tk={tk} orderId={o.id} line={l} currency={currency} service={!desk}
+                        {o.lines.map((l) => <SentLine key={l.id} keys={keys} tk={tk} tableKey={table.key} tableLabel={table.label} orderId={o.id} line={l} currency={currency} service={!desk}
                             onServed={(v) => markServed([l.id], v)} onFire={() => fire([l.id], l.name)}
-                            onMove={() => setSheet({ kind: "move", preselect: { kind: "line", orderId: o.id, lineId: l.id } })}
+                            onInfo={() => setSheet({ kind: "info", orderId: o.id, lineId: l.id })}
                             onPrice={desk?.canEditPrice ? () => setSheet({ kind: "price", orderId: o.id, line: l }) : undefined}
                             canRemoveSpecial={!!desk}
                             onDone={() => { onChanged(); load(); }} onError={onError} />)}
@@ -495,6 +628,23 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
     const overlays = (
         <>
             {!desk && moveForm}
+            {offlineAsk && (
+                <AlertBox title="Estás sin internet" onClose={() => setOfflineAsk(null)}
+                    actions={<>
+                        <button type="button" className="lc-line lc-line--main" disabled={busy} onClick={() => sendNow(offlineAsk.signer, offlineAsk.confirmed)}>Guardar comanda</button>
+                        <button type="button" className="lc-line" disabled={busy} onClick={() => setOfflineAsk(null)}>Volver</button>
+                    </>}>
+                    <p>La comanda se guarda en este equipo y se envía sola cuando vuelva la conexión.</p>
+                    <p><strong>Cocina y barra no la van a recibir:</strong> avisales de palabra ahora.</p>
+                </AlertBox>
+            )}
+            {offlineSaved && (
+                <AlertBox title="Se cortó la conexión" onClose={() => setOfflineSaved(false)}
+                    actions={<button type="button" className="lc-line lc-line--main" onClick={() => setOfflineSaved(false)}>Entendido, aviso</button>}>
+                    <p>La comanda quedó guardada en este equipo y se envía sola cuando vuelva la conexión.</p>
+                    <p><strong>Cocina y barra no la recibieron:</strong> avisales de palabra.</p>
+                </AlertBox>
+            )}
             {closing && session && (
                 <PinModal title={`Cerrar mesa ${table.label}`} detail={`Total cobrado ${money(session.paidCents, currency)}`} confirmLabel="Cerrar mesa"
                     onConfirm={close} onClose={() => setClosing(false)} />
@@ -509,6 +659,10 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
                     paidCents={session.paidCents} pendingCents={pendingQr} desk={!!desk}
                     onChanged={() => { onChanged(); load(); }} onClose={() => { setClubOpen(false); load(); }} />
             )}
+            {sheet?.kind === "info" && (() => {
+                const idx = orders.findIndex((o) => o.id === sheet.orderId);
+                return idx >= 0 ? <OrderInfoSheet order={orders[idx]} n={idx + 1} tableLabel={table.label} focusLineId={sheet.lineId} currency={currency} onClose={() => setSheet(null)} /> : null;
+            })()}
             {sheet?.kind === "reprint" && (
                 <ReprintSheet keys={keys} tk={tk} tableLabel={table.label} order={sheet.order} n={sheet.n}
                     onDone={() => { load(); }} onClose={() => setSheet(null)} onError={onError} />
@@ -533,14 +687,17 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
         );
         const detail = (
             <section className="lc-tp" aria-label={`Mesa ${table.label}`}>
-                {head}{notices}{openForm}{summary}
+                {head}{notices}{openForm}{totals}{summary}
                 {session && (
                     <>
                         <nav className="lc-tp-tabs" aria-label="Cuenta de la mesa">
                             {(["cuenta", "cobrar"] as Tab[]).map((t) => (
-                                <button key={t} type="button" aria-pressed={detailTab === t} className={`lc-tab ${detailTab === t ? "lc-tab--on" : ""}`} onClick={() => setTab(t)}>
-                                    {t === "cuenta" ? `Cuenta (${orders.length})` : "Cobrar"}
-                                </button>
+                                <Fragment key={t}>
+                                    {t === "cobrar" && movable && <button type="button" className="lc-tab" onClick={() => { setTab("cuenta"); setSheet({ kind: "move", preselect: { kind: "all" } }); }}>Mover</button>}
+                                    <button type="button" aria-pressed={detailTab === t} className={`lc-tab ${detailTab === t ? "lc-tab--on" : ""}`} onClick={() => setTab(t)}>
+                                        {t === "cuenta" ? `Cuenta (${orders.length})` : "Cobrar"}
+                                    </button>
+                                </Fragment>
                             ))}
                         </nav>
                         {detailTab === "cuenta" ? cuentaOrMove : cobrar}
@@ -560,14 +717,17 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
                     {summary}
                     <nav className="lc-tp-tabs" aria-label="Acciones de la mesa">
                         {(["agregar", "cuenta", "cobrar"] as Tab[]).map((t) => (
-                            <button key={t} type="button" aria-pressed={tab === t} className={`lc-tab ${tab === t ? "lc-tab--on" : ""}`} onClick={() => setTab(t)}>
-                                {t === "agregar" ? `Agregar${draft.length ? ` (${draft.reduce((n, d) => n + d.qty, 0)})` : ""}` : t === "cuenta" ? `Cuenta (${orders.length})` : "Cobrar"}
-                            </button>
+                            <Fragment key={t}>
+                                {t === "cobrar" && movable && <button type="button" className="lc-tab" onClick={() => setSheet({ kind: "move", preselect: { kind: "all" } })}>Mover</button>}
+                                <button type="button" aria-pressed={tab === t} className={`lc-tab ${tab === t ? "lc-tab--on" : ""}`} onClick={() => setTab(t)}>
+                                    {t === "agregar" ? `Agregar${draft.length ? ` (${draft.reduce((n, d) => n + d.qty, 0)})` : ""}` : t === "cuenta" ? `Cuenta (${orders.length})` : "Cobrar"}
+                                </button>
+                            </Fragment>
                         ))}
                     </nav>
                     {tab === "agregar" && composer}
                     {tab === "cuenta" && cuentaOrMove}
-                    {tab === "cobrar" && cobrar}
+                    {tab === "cobrar" && <>{totals}{cobrar}</>}
                 </>
             )}
             {overlays}
@@ -577,10 +737,10 @@ export function TablePanel({ keys, table, menu, draft, setDraft, onChanged, onCl
 
 // Línea ya enviada: casilla de "salió", marchar y anulación (toda o por unidades,
 // con motivo de una lista; "Solicitud del cliente" por defecto)
-function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone, onError, onMove, onPrice, service = true, canRemoveSpecial = false }: {
-    keys: CryptoKeyPair; tk: string; orderId: string; line: Order["lines"][number]; currency: string;
-    onServed: (served: boolean) => void; onFire: () => void; onDone: () => void; onError: (e: unknown) => void;
-    onMove: () => void; onPrice?: () => void;
+function SentLine({ keys, tk, tableKey, tableLabel, orderId, line, currency, onServed, onFire, onInfo, onDone, onError, onPrice, service = true, canRemoveSpecial = false }: {
+    keys: CryptoKeyPair; tk: string; tableKey: string; tableLabel: string; orderId: string; line: Order["lines"][number]; currency: string;
+    onServed: (served: boolean) => void; onFire: () => void; onInfo: () => void; onDone: () => void; onError: (e: unknown) => void;
+    onPrice?: () => void;
     service?: boolean; // false en la caja: solo la cuenta (sin servido ni marchar)
     canRemoveSpecial?: boolean; // menú especial de una reserva: solo Caja o el dueño lo quitan
 }) {
@@ -592,6 +752,8 @@ function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone,
     const [pin, setPin] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [voidOp] = useState(opId); // la misma anulación reenviada no se aplica dos veces
+    const online = useNetOnline();
     const special = !!line.special;
     // El cubierto del menú especial se quita por persona (no entero como un menú de la carta)
     const isSet = line.kind === "set" && !special;
@@ -604,13 +766,18 @@ function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone,
     const submit = async () => {
         setError(null);
         if (reasonCode === "otro" && note.trim().length < 3) return setError("Escribí el detalle del motivo.");
-        if (!/^\d{4,6}$/.test(pin)) return setError("Escribí tu clave.");
+        // Sin internet el servidor no puede verificar la clave: se anula sin clave y queda para revisar
+        if (online && !/^\d{4,6}$/.test(pin)) return setError("Escribí tu clave.");
         setBusy(true);
         const sent = pin;
         setPin("");
+        const body = { reasonCode, ...(note.trim() ? { note: note.trim() } : {}), ...(!isSet ? { qty } : {}), clientOpId: voidOp };
         try {
-            await signedFetch(keys, "POST", `/device/tables/${tk}/orders/${orderId}/lines/${line.id}/void`, {
-                reasonCode, ...(note.trim() ? { note: note.trim() } : {}), ...(!isSet ? { qty } : {}), pin: sent,
+            await sendOrQueue(keys, {
+                id: voidOp, kind: "void", path: `/device/tables/${tk}/orders/${orderId}/lines/${line.id}/void`, body,
+                ...(sent ? { liveBody: { ...body, pin: sent } } : {}),
+                tableKey, tableLabel, lines: [{ name: line.name, qty: isSet ? 1 : qty }],
+                label: `Anular ${isSet ? "menú" : `${qty}× ${line.name}`} (${VOID_REASONS.find((v) => v.code === reasonCode)?.label ?? reasonCode})`,
             });
             setVoiding(false);
             onDone();
@@ -633,7 +800,12 @@ function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone,
 
     return (
         <li className={`lc-tp-line ${noStock ? "lc-tp-line--nostock" : ""} ${line.voided ? "lc-tp-line--void" : ""} ${isSet ? "lc-tp-line--set" : ""} ${inSet ? "lc-tp-line--insub" : ""} ${line.served ? "lc-tp-line--served" : ""}`}>
-            <div className="lc-tp-line-row">
+            {/* Toda la fila (nombre, opciones y precio) abre el detalle; la casilla, marchar y anular siguen siendo lo suyo */}
+            <div className="lc-tp-line-row lc-tp-line-row--tap" onClick={(e) => {
+                if ((e.target as HTMLElement).closest("button:not(.lc-tp-line-open), input, select, label, a")) return;
+                if ((e.target as HTMLElement).closest(".lc-tp-line-open")) return; // el botón del nombre ya lo abre
+                onInfo();
+            }}>
                 {isSet || coverLine || line.voided || !service
                     ? <span className="lc-tp-line-qty">{isSet ? "Menú" : `${line.voided ? line.qty : shownQty}×`}</span>
                     : line.held
@@ -643,31 +815,20 @@ function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone,
                             <span aria-hidden="true">{line.served ? "✓" : ""}</span>{shownQty > 1 ? `${shownQty}×` : ""}
                         </button>}
                 <div className="lc-tp-line-main">
-                    <p className="lc-tp-line-name">
+                    <button type="button" className="lc-tp-line-name lc-tp-line-open" onClick={onInfo} aria-label={`${line.name}: ver el detalle`}>
                         {line.set?.stepName && !isSet && <span className="lc-tp-step">{line.set.stepName} · </span>}
                         {line.name}
                         {noStock && <span className="lc-tp-nostock"> · no hay en cocina</span>}
                         {service && line.held && !line.voided && <span className="lc-tp-held"> · en espera</span>}
                         {service && !line.held && !line.voided && !line.served && line.kitchen?.status === "listo" && <span className="lc-tp-ready"> · listo en cocina</span>}
                         {service && !line.held && !line.voided && !line.served && line.kitchen?.status === "preparando" && <span className="lc-tp-held"> · preparando</span>}
-                    </p>
+                    </button>
                     {(line.options.length > 0 || line.note) && <p className="lc-tp-line-sub">{[...line.options.map((o) => o.name), line.note && `“${line.note}”`].filter(Boolean).join(" · ")}</p>}
-                    {service && line.served && !line.voided && <p className="lc-tp-line-sub">Salió a las {hhmm(line.served.at)}{line.served.by ? ` · ${line.served.by}` : ""}</p>}
-                    {line.voids?.map((v, i) => (
-                        <p key={i} className="lc-tp-line-sub lc-tp-voidnote">{isSet ? "Anulado" : `${v.qty} anulada${v.qty > 1 ? "s" : ""}`} · {v.reason} · {v.by}</p>
-                    ))}
-                    {line.voided && !line.voids?.length && <p className="lc-tp-line-sub lc-tp-voidnote">Anulada · {line.voided.reason} · {line.voided.by}</p>}
-                    {line.priceChanges?.map((c, i) => (
-                        <p key={`p${i}`} className="lc-tp-line-sub lc-tp-pricenote">Precio {money(c.fromCents, currency)} → {money(c.toCents, currency)} · {c.reason} · {c.by}</p>
-                    ))}
-                    {line.moves?.map((m, i) => (
-                        <p key={`m${i}`} className="lc-tp-line-sub">{m.qty} a mesa {m.toTableLabel} · {m.by}</p>
-                    ))}
-                    {line.movedFrom && <p className="lc-tp-line-sub">Vino de mesa {line.movedFrom.tableLabel}</p>}
-                    {!line.voided && remaining > 0 && (!inSet || onPrice) && (
+                    {/* El detalle (quién, cuándo salió, anulaciones, precios, movimientos) está en la hoja de la comanda */}
+                    {(line.voidedQty > 0 && !line.voided) && <p className="lc-tp-line-sub lc-tp-voidnote">{line.voidedQty} anulada{line.voidedQty > 1 ? "s" : ""}</p>}
+                    {!line.voided && remaining > 0 && onPrice && (
                         <p className="lc-tp-line-acts">
-                            {(!inSet || isSet) && !special && <button type="button" className="lc-tp-act" onClick={onMove}>{isSet ? "Mover menú" : "Mover"}</button>}
-                            {onPrice && <button type="button" className="lc-tp-act" onClick={onPrice}>Precio</button>}
+                            <button type="button" className="lc-tp-act" onClick={onPrice}>Precio</button>
                         </p>
                     )}
                 </div>
@@ -699,7 +860,9 @@ function SentLine({ keys, tk, orderId, line, currency, onServed, onFire, onDone,
                         <label className="lc-pay-field lc-tp-reason"><span>Detalle</span>
                             <input maxLength={120} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Qué pasó" /></label>
                     )}
-                    <label className="lc-pay-field"><span>Tu clave</span><input type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} /></label>
+                    {online
+                        ? <label className="lc-pay-field"><span>Tu clave</span><input type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} /></label>
+                        : <p className="lc-tp-offvoid"><strong>Estás sin internet.</strong> Se anula en este equipo y se sube cuando vuelva, sin clave: queda para que lo revise el encargado. <strong>Avisale a cocina o barra que no lo preparen.</strong></p>}
                     <button type="button" className="lc-line lc-line--danger" disabled={busy} onClick={submit}>
                         {isSet ? "Anular menú" : `Anular ${qty === remaining && remaining > 1 ? "todas" : qty > 1 ? `${qty} unidades` : "1 unidad"} · ${money(line.unitCents * (isSet ? 1 : qty), currency)}`}
                     </button>
@@ -787,6 +950,163 @@ function ReprintSheet({ keys, tk, tableLabel, order, n, onDone, onClose, onError
                         </div>
                     </>
                 )}
+            </div>
+        </Sheet>
+    );
+}
+
+// ── "Se imprime en…" ─────────────────────────────────────────────────────────
+// A qué comandera va cada estación de lo que se está por enviar. El camarero no
+// elige nada en el caso normal: si toca, puede cambiarlo solo para esta comanda.
+function PrintPreview({ targets, picks, onPick }: {
+    targets: ReturnType<typeof printTargets>; picks: Partial<Record<PrintStation, string>>;
+    onPick: (p: Partial<Record<PrintStation, string>>) => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const ambiguous = targets.some((t) => t.ambiguous);
+    const changeable = targets.some((t) => t.options.length > 1);
+    return (
+        <div className="lc-tp-print">
+            <p className="lc-tp-print-line">
+                <span className="lc-meta">Se imprime en:</span>{" "}
+                {targets.map((t, i) => (
+                    <span key={t.station}>
+                        {i > 0 && " · "}
+                        <span className={t.printer ? "" : "lc-tp-print-none"}>{STATION_LABELS[t.station]}{t.printer && t.printer.name !== STATION_LABELS[t.station] ? ` → ${t.printer.name}` : ""}{!t.printer ? " → sin comandera" : ""}</span>
+                    </span>
+                ))}
+                {changeable && <button type="button" className="lc-tp-act" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Listo" : "Cambiar"}</button>}
+            </p>
+            {ambiguous && !open && <p className="lc-meta">Hay más de una comandera posible en esta planta: revisá el destino.</p>}
+            {open && targets.filter((t) => t.options.length > 1).map((t) => (
+                <label key={t.station} className="lc-tp-print-pick">
+                    <span className="lc-meta">{STATION_LABELS[t.station]}</span>
+                    <select value={picks[t.station] ?? t.printer?.id ?? ""} onChange={(e) => onPick({ ...picks, [t.station]: e.target.value })}>
+                        {t.options.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                </label>
+            ))}
+        </div>
+    );
+}
+
+// Cuenta de una mesa abierta sin internet (el servidor todavía no la conoce)
+function localSession(op: QueuedOp, tableLabel: string): TableSession {
+    return {
+        id: `local:${op.id}`, tableKey: op.tableKey ?? "", tableLabel, guests: op.guests ?? 1,
+        totalCents: 0, paidCents: 0, tipCents: 0, openedAt: new Date(op.at).toISOString(), openedBy: op.staffName,
+        floorKey: null,
+    };
+}
+// Nombre de una línea de la vista previa (para lo que se muestra mientras espera subir)
+function draftName(d: DraftLine, menu: DeviceMenu | null): string {
+    if (d.res) return d.res.name;
+    if (!menu) return "Plato";
+    if (d.set) { const st = menu.sets.find((x) => x.id === d.set!.setId); return st ? nameIn(st.names, menu.languages) : "Menú"; }
+    const it = menu.items.find((i) => i.id === d.itemId);
+    return it ? nameIn(it.names, menu.languages) : "Plato";
+}
+
+// Cartel de aviso en el medio de la pantalla (hay que tocar un botón para seguir)
+function AlertBox({ title, children, actions, onClose }: { title: string; children: ReactNode; actions: ReactNode; onClose: () => void }) {
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [onClose]);
+    return (
+        <div className="lc-pm-root">
+            <div className="lc-pm-backdrop" aria-hidden="true" />
+            <div className="lc-pm lc-alert" role="alertdialog" aria-modal="true" aria-label={title}>
+                <h3 className="lc-pm-title lc-alert-title">{title}</h3>
+                <div className="lc-alert-body">{children}</div>
+                <div className="lc-alert-acts">{actions}</div>
+            </div>
+        </div>
+    );
+}
+
+// Totales por producto: las unidades iguales (mismo plato, mismas opciones y precio) de
+// todas las comandas juntas. Solo para mirar: servir, marchar y anular siguen en "por comanda".
+function ProductTotals({ orders, currency, service }: { orders: Order[]; currency: string; service: boolean }) {
+    const groups = new Map<string, { name: string; options: string; qty: number; served: number; held: number; cents: number }>();
+    for (const o of orders) for (const l of o.lines) {
+        const q = activeQty(l);
+        if (q <= 0) continue;
+        const isSetHead = l.kind === "set";
+        const options = l.options.map((op) => op.name).join(", ");
+        const key = `${isSetHead ? "set" : "item"}|${l.name}|${options}|${l.unitCents}`;
+        const g = groups.get(key) ?? { name: isSetHead ? `Menú ${l.name}` : l.name, options, qty: 0, served: 0, held: 0, cents: 0 };
+        g.qty += q;
+        if (l.served) g.served += q;
+        if (l.held) g.held += q;
+        g.cents += l.unitCents * q;
+        groups.set(key, g);
+    }
+    const list = [...groups.values()].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, "es"));
+    return (
+        <ul className="lc-tp-bytotal">
+            {list.map((g) => (
+                <li key={`${g.name}|${g.options}|${g.cents}`}>
+                    <span className="lc-tp-bytotal-qty">{g.qty}×</span>
+                    <span className="lc-tp-bytotal-name">
+                        {g.name}
+                        {g.options && <span className="lc-tp-line-sub">{g.options}</span>}
+                        {service && <span className="lc-tp-line-sub">{g.served === g.qty ? "Todo servido" : `${g.served} servido${g.served === 1 ? "" : "s"}${g.held ? ` · ${g.held} en espera` : ""}`}</span>}
+                    </span>
+                    <span className="lc-tp-line-price">{money(g.cents, currency)}</span>
+                </li>
+            ))}
+        </ul>
+    );
+}
+
+// ── Detalle de una comanda (al tocar su título o un plato) ───────────────────
+// Lo que no hace falta tener siempre a la vista: quién la pidió y cuándo, si se
+// mandó aunque parecía repetida, de qué mesa vino, a qué comandera fue, las
+// reimpresiones y, por plato, cuándo salió, anulaciones, cambios de precio y movimientos.
+function OrderInfoSheet({ order, n, tableLabel, focusLineId, currency, onClose }: {
+    order: Order; n: number; tableLabel: string; focusLineId?: string; currency: string; onClose: () => void;
+}) {
+    const focus = useRef<HTMLLIElement>(null);
+    useEffect(() => { focus.current?.scrollIntoView({ block: "center" }); }, []);
+    const last = order.reprints?.[order.reprints.length - 1];
+    const statusOf = (l: OrderLine) => {
+        if (l.voided) return "Anulado";
+        if (l.served) return `Servido a las ${hhmm(l.served.at)}${l.served.by ? ` · ${l.served.by}` : ""}`;
+        if (l.held) return "En espera (sin marchar)";
+        if (l.kitchen?.status === "sin_stock") return "Cocina avisó que no hay";
+        if (l.kitchen?.status === "listo") return "Listo en cocina";
+        if (l.kitchen?.status === "preparando") return "Preparando";
+        return l.firedAt ? `Marchado a las ${hhmm(l.firedAt)}` : "Enviado";
+    };
+    return (
+        <Sheet title={`Comanda ${n} · Mesa ${tableLabel}`} aside={hhmm(order.sentAt)} onClose={onClose}>
+            <div className="lc-tp-info">
+                <dl className="lc-tp-info-meta">
+                    <div><dt>Pidió</dt><dd>{order.sentBy || "—"} a las {hhmm(order.sentAt)}</dd></div>
+                    {order.movedFrom && <div><dt>Vino de</dt><dd>Mesa {order.movedFrom.tableLabel}</dd></div>}
+                    {order.duplicateConfirmed && <div><dt>Aviso</dt><dd>Se mandó aunque parecía repetida</dd></div>}
+                    {(order.print?.length ?? 0) > 0 && <div><dt>Comanderas</dt><dd>{order.print!.map((t) => `${STATION_LABELS[t.station]}: ${t.printerName ?? "sin comandera"}`).join(" · ")}</dd></div>}
+                    {last && <div><dt>Reimpresa</dt><dd>{order.reprints!.length === 1 ? "1 vez" : `${order.reprints!.length} veces`} · última {hhmm(last.at)} · {last.by} · {last.stations.map((st) => (st === "barra" ? "salón" : "cocina")).join(" y ")}</dd></div>}
+                </dl>
+                <ul className="lc-tp-info-lines">
+                    {order.lines.map((l) => (
+                        <li key={l.id} ref={l.id === focusLineId ? focus : undefined} className={l.id === focusLineId ? "lc-tp-info-focus" : ""}>
+                            <p className="lc-tp-info-name">
+                                <span>{l.kind === "set" ? "Menú" : `${l.qty}×`} {l.name}</span>
+                                <span>{money(l.unitCents * (l.kind === "set" ? 1 : l.qty), currency)}</span>
+                            </p>
+                            {(l.options.length > 0 || l.note) && <p className="lc-tp-line-sub">{[...l.options.map((o) => o.name), l.note && `“${l.note}”`].filter(Boolean).join(" · ")}</p>}
+                            {l.kind !== "set" && <p className="lc-tp-line-sub">{statusOf(l)}</p>}
+                            {l.voids?.map((v, i) => <p key={i} className="lc-tp-line-sub lc-tp-voidnote">{l.kind === "set" ? "Anulado" : `${v.qty} anulada${v.qty > 1 ? "s" : ""}`} · {v.reason} · {v.by}{v.at ? ` · ${hhmm(v.at)}` : ""}</p>)}
+                            {l.voided && !l.voids?.length && <p className="lc-tp-line-sub lc-tp-voidnote">Anulada · {l.voided.reason} · {l.voided.by}</p>}
+                            {l.priceChanges?.map((c, i) => <p key={`p${i}`} className="lc-tp-line-sub lc-tp-pricenote">Precio {money(c.fromCents, currency)} → {money(c.toCents, currency)} · {c.reason} · {c.by}</p>)}
+                            {l.moves?.map((m, i) => <p key={`m${i}`} className="lc-tp-line-sub">{m.qty} a mesa {m.toTableLabel} · {m.by}</p>)}
+                            {l.movedFrom && <p className="lc-tp-line-sub">Vino de mesa {l.movedFrom.tableLabel}</p>}
+                        </li>
+                    ))}
+                </ul>
             </div>
         </Sheet>
     );

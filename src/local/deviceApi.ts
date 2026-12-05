@@ -4,6 +4,8 @@
 // Nada de esto decide permisos: el back valida cada pedido.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { cacheGet, cachePut, isCacheable } from "./outbox";
+
 export const API = String(import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
 
 // ── Tipos de lo que devuelve el back ──────────────────────────────────────────
@@ -98,7 +100,8 @@ export async function parse(res: Response) {
 // igual con la API en su dominio (producción) o detrás del proxy de Vite (/_api).
 export const API_PREFIX = new URL(API || "/", window.location.origin).pathname.replace(/\/+$/, "");
 
-export async function signedFetch<T>(keys: CryptoKeyPair, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+// opts.offline: operación hecha sin internet que sube ahora (hora en que pasó y número del equipo)
+export async function signedFetch<T>(keys: CryptoKeyPair, method: "GET" | "POST", path: string, body?: unknown, opts?: { offline?: { at: number; seq: number } }): Promise<T> {
     const url = new URL(API + path, window.location.origin);
     const bodyStr = body === undefined ? "" : JSON.stringify(body);
     const ts = String(Date.now());
@@ -109,8 +112,44 @@ export async function signedFetch<T>(keys: CryptoKeyPair, method: "GET" | "POST"
     const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, keys.privateKey, enc.encode(message));
     const headers: Record<string, string> = { "X-Device-Ts": ts, "X-Device-Nonce": nonce, "X-Device-Sig": b64url(sig), "X-App-Build": APP_BUILD };
     if (bodyStr) headers["Content-Type"] = "application/json";
-    const res = await fetch(url, { method, credentials: "include", cache: "no-store", headers, body: bodyStr || undefined, signal: AbortSignal.timeout(15000) });
-    return parse(res) as Promise<T>;
+    if (opts?.offline) { headers["X-Offline-At"] = String(Math.round(opts.offline.at)); headers["X-Offline-Seq"] = String(opts.offline.seq); }
+    const cacheable = method === "GET" && isCacheable(path);
+    let res: Response;
+    try {
+        res = await fetch(url, { method, credentials: "include", cache: "no-store", headers, body: bodyStr || undefined, signal: AbortSignal.timeout(netOnline ? 15000 : 5000) });
+    } catch (e) {
+        netResult(false); // no llegó al servidor (sin red, servidor caído o muy lento)
+        // Sin conexión: las lecturas del local muestran la última foto guardada en el equipo
+        if (cacheable) {
+            const cached = await cacheGet<T>(path);
+            if (cached !== null) return cached;
+        }
+        throw e;
+    }
+    netResult(true); // cualquier respuesta, aunque sea un error, prueba que hay conexión
+    const data = await parse(res);
+    if (cacheable) void cachePut(path, data);
+    return data as T;
+}
+
+// ── Conexión con el servidor ─────────────────────────────────────────────────
+// navigator.onLine no sirve (dice "conectado" con wifi sin internet): se mide con
+// los pedidos reales. Dos fallos seguidos = sin conexión; la primera respuesta = volvió.
+// Las pantallas escuchan NET_EVENT (useNetOnline en LocalDevice).
+export const NET_EVENT = "dd:net";
+let netFails = 0;
+let netOnline = true;
+export const isNetOnline = () => netOnline;
+function netResult(ok: boolean) {
+    netFails = ok ? 0 : netFails + 1;
+    const next = ok || (netFails < 2 && navigator.onLine);
+    if (next === netOnline) return;
+    netOnline = next;
+    window.dispatchEvent(new CustomEvent(NET_EVENT, { detail: { online: next } }));
+}
+if (typeof window !== "undefined") {
+    // El sistema avisa que se fue la red: se marca al instante (la vuelta la confirma un pedido real)
+    window.addEventListener("offline", () => { netFails = Math.max(netFails, 1); netResult(false); });
 }
 
 // Errores → texto (nunca se loguea el body: puede llevar la clave)
@@ -173,6 +212,8 @@ export function messageFor(err: unknown): string {
         case "ALREADY_REFUNDED": return "Ese cobro ya se devolvió entero.";
         case "REPRINT_LIMIT": return "Esa comanda ya se reimprimió demasiadas veces.";
         case "REPRINT_TOO_SOON": return "Recién se reimprimió: esperá unos segundos.";
+        case "DUPLICATE_SUSPECT": return "Parte de esta comanda ya se pidió para esta mesa hace muy poco.";
+        case "ORDER_BUSY": return "Están mandando varias comandas a esta mesa a la vez. Probá de nuevo.";
         case "TIP_WINDOW_CLOSED": return "Pasaron más de 24 h desde que se cerró la mesa: ya no se puede cargar ni anular propina.";
         case "TIP_LIMIT": return "Esa venta ya tiene el máximo de propinas cargadas.";
         case "PAYMENT_CHANGED": return "El cobro cambió mientras tanto (otra devolución). Revisalo y probá de nuevo.";
@@ -241,11 +282,24 @@ export interface MenuSet {
     id: string; names: I18n; descriptions: I18n; priceCents: number; days: number[]; from: string | null; to: string | null;
     availableNow: boolean; steps: MenuSetStep[];
 }
-export interface DeviceMenu { currency: string; languages: string[]; categories: { id: string; names: I18n }[]; items: MenuItem[]; sets: MenuSet[] }
+export interface DeviceMenu {
+    currency: string; languages: string[]; categories: { id: string; names: I18n }[]; items: MenuItem[]; sets: MenuSet[];
+    printing?: PrintingConfig; // comanderas del local y sus reglas (para "Se imprime en…")
+}
+// Comanderas del local (sin datos técnicos): estación general = cocina y barra; floorKeys vacío = todas las plantas
+export interface PrintingPrinter { id: string; name: string; station: "general" | "cocina" | "barra"; floorKeys: string[]; primary: boolean }
+export interface PrintingConfig {
+    printers: PrintingPrinter[];
+    routes: { floorKey: string; station: PrintStation; printerId: string }[];
+    defaultPrinterId: string | null;
+}
+// Lo que ya se pidió hace poco para la mesa (409 DUPLICATE_SUSPECT)
+export interface DuplicateRepeat { sig: string; name: string; qty: number; prevQty: number; minutesAgo: number; by: string }
 export interface Payment { id: string; method: PayMethod; amountCents: number; tipCents: number; at: string; by: string; paymentId?: string | null; refundedCents?: number }
 export interface TableSession {
     id: string; tableKey: string; tableLabel: string; guests: number; totalCents: number; paidCents: number; tipCents: number;
     openedAt: string; openedBy: string; payments?: Payment[];
+    floorKey?: string | null; // planta de la mesa (para saber a qué comandera va)
     pendingCents?: number; // QR de Stripe esperando pago (reservado: no se puede cobrar dos veces)
     billRequest?: { method: PayMethod | null; at: string; by: string; printCount?: number } | null;
     touchedAt?: string | null; idleReleaseMs?: number; // mesa vacía: se libera sola pasado este tiempo
@@ -358,6 +412,8 @@ export const STATION_LABELS: Record<PrintStation, string> = { cocina: "Cocina", 
 export interface Order {
     id: string; sentAt: string; sentBy: string; totalCents: number; lines: OrderLine[]; movedFrom?: { tableLabel: string } | null;
     reprints?: { stations: PrintStation[]; at: string; by: string }[];
+    print?: { station: PrintStation; printerName: string | null; how: string }[]; // a qué comandera fue cada estación
+    duplicateConfirmed?: boolean; // se avisó que parecía repetida y se envió igual
 }
 // Lo que el servidor armó para reimprimir (lo vigente de la comanda, por estación)
 export interface ReprintTicket {

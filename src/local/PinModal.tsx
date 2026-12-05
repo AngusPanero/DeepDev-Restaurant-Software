@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { DeviceError, messageFor } from "./deviceApi";
 import "./pinModal.css";
 
@@ -42,10 +42,11 @@ export function Keypad({ length, min, value, onChange, onSubmit, busy, submitLab
 }
 
 
-export function PinModal({ title, detail, confirmLabel, onConfirm, onClose }: {
+export function PinModal({ title, detail, confirmLabel, onConfirm, onClose, children }: {
     title: string; detail?: string; confirmLabel: string;
     onConfirm: (pin: string) => Promise<void>; // si falla, el error se muestra acá y se puede reintentar
     onClose: () => void;
+    children?: ReactNode; // algo más para completar antes de la clave (p. ej. una nota)
 }) {
     const [pin, setPin] = useState("");
     const [busy, setBusy] = useState(false);
@@ -83,6 +84,7 @@ export function PinModal({ title, detail, confirmLabel, onConfirm, onClose }: {
                     <button type="button" className="lc-sheet-close" onClick={onClose} disabled={busy}>Cancelar</button>
                 </div>
                 {detail && <p className="lc-pm-detail">{detail}</p>}
+                {children}
                 <p className="lc-tp-label">Tu clave</p>
                 {error && <p className="lc-notice" role="alert">{error}</p>}
                 <Keypad length={6} min={4} value={pin} onChange={setPin} onSubmit={submit} busy={busy} submitLabel={confirmLabel} />

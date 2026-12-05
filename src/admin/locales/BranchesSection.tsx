@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { DAY_PRESETS, DAY_SHORT, LANGUAGES, Notice, PIN_RE, PinInput, TIMEZONES, WEEK, daysLabel, http, toggle, useAction, type Branch, type Country, type Ctx, type Slot } from "../shared/adminShared";
+import { nameOf, useMenu } from "../carta/menuData";
 import "./branchesSection.css";
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -330,6 +331,8 @@ function BranchEditor({ ctx, b }: { ctx: Ctx; b: Branch }) {
                 </form>
             )}
 
+            {b.status === "active" && <DuplicateCheckEditor ctx={ctx} b={b} />}
+
             {b.status === "active" && hasOnline && b.ordering.enabled && (
                 <div className="ad-block">
                     <p className="ad-kicker"><span>—</span> Pausa rápida (sin clave)</p>
@@ -355,6 +358,47 @@ function BranchEditor({ ctx, b }: { ctx: Ctx; b: Branch }) {
                     </button>
                 </div>
             </form>
+        </div>
+    );
+}
+
+// ── Pedidos repetidos ────────────────────────────────────────────────────────
+// Si a una mesa se le manda lo mismo que ya se le mandó hace poco (el cliente se
+// lo pidió a dos camareros), el equipo avisa antes de enviar. El dueño elige el
+// plazo y qué categorías no avisan (las bebidas se repiten a propósito).
+function DuplicateCheckEditor({ ctx, b }: { ctx: Ctx; b: Branch }) {
+    const { data: menu, error: menuError } = useMenu(ctx);
+    const [windowMin, setWindowMin] = useState(b.duplicateCheck.windowMin);
+    const [skip, setSkip] = useState<string[]>(b.duplicateCheck.skipCategoryIds);
+    const save = useAction(ctx);
+    const toggleCat = (id: string) => setSkip((v) => (v.includes(id) ? v.filter((x) => x !== id) : [...v, id]));
+    const submit = () => save.run(async () => {
+        const known = new Set(menu?.categories.map((c) => c.id) ?? []);
+        await http.patch(`/admin/branches/${encodeURIComponent(b.id)}`, { duplicateCheck: { windowMin, skipCategoryIds: skip.filter((id) => known.has(id)) } });
+        return windowMin ? "Aviso de pedidos repetidos guardado." : "Aviso de pedidos repetidos apagado.";
+    });
+    const categories = menu ? [...menu.categories].sort((x, y) => x.position - y.position) : [];
+    return (
+        <div className="ad-block">
+            <p className="ad-kicker"><span>—</span> Pedidos repetidos</p>
+            <p className="ad-text">Si a una mesa se le manda un producto que ya se le mandó hace poco, el equipo avisa antes de enviar y deja elegir: quitarlo o enviarlo igual.</p>
+            <div className="ad-grid">
+                <label className="ad-field"><span className="ad-label">Avisar si se repite dentro de (min, 0 = no avisar)</span>
+                    <input className="ad-input" type="number" min={0} max={30} value={windowMin} onChange={(e) => setWindowMin(Math.min(30, Math.max(0, Math.floor(Number(e.target.value) || 0))))} /></label>
+            </div>
+            {windowMin > 0 && (
+                <div className="ad-choices">
+                    <span className="ad-label">Categorías que no avisan</span>
+                    {menuError && <Notice kind="error">{menuError}</Notice>}
+                    {!menu && !menuError && <span className="ad-row-sub">Cargando la carta…</span>}
+                    {categories.map((c) => (
+                        <label key={c.id} className="ad-choice"><input type="checkbox" checked={skip.includes(c.id)} onChange={() => toggleCat(c.id)} /><span>{nameOf(c.names, menu!.languages)}</span></label>
+                    ))}
+                </div>
+            )}
+            {save.error && <Notice kind="error">{save.error}</Notice>}
+            {save.ok && <Notice kind="ok">{save.ok}</Notice>}
+            <div className="ad-sign-bar"><button type="button" className="ad-line ad-line--main" disabled={save.busy || (windowMin > 0 && !menu)} onClick={submit}>Guardar aviso</button></div>
         </div>
     );
 }

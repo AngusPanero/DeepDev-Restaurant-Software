@@ -12,3 +12,17 @@
     word-break: break-all;
     user-select: all;
 }
+
+/* Tabla de destinos: planta × estación */
+.ad-route { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ad-route th, .ad-route td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--ad-line, rgba(127, 127, 127, 0.18)); vertical-align: middle; }
+.ad-route thead th { font-weight: 500; opacity: 0.64; }
+.ad-route tbody th { font-weight: 500; white-space: nowrap; }
+.ad-route .ad-input { width: 100%; min-width: 180px; }
+@media (max-width: 640px) {
+    .ad-route, .ad-route tbody, .ad-route tr, .ad-route th, .ad-route td { display: block; width: 100%; }
+    .ad-route thead { display: none; }
+    .ad-route tr { padding: 8px 0; border-bottom: 1px solid var(--ad-line, rgba(127, 127, 127, 0.18)); }
+    .ad-route th, .ad-route td { border: 0; padding: 4px 0; }
+    .ad-route td::before { content: attr(data-label); display: block; font-size: 13px; opacity: 0.64; margin-bottom: 2px; }
+}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { Sheet } from "../local/Sheet";
-import { hhmm, isFatal, messageFor, signedFetch } from "../local/deviceApi";
+import { hhmm, isFatal, isNetOnline, messageFor, opId, signedFetch } from "../local/deviceApi";
+import { sendOrQueue, useOutbox, type QueuedOp } from "../local/outbox";
 import { playChime, useSound } from "../local/chime";
 import "./dashboardCocina.css";
 
@@ -80,10 +81,15 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
     const fatal = useCallback((e: unknown) => { if (isFatal(e)) onError(e); else setError(messageFor(e)); }, [onError]);
     const q = station ? `?station=${station}` : "";
 
+    // Sin internet: el tablero sale de lo guardado en el equipo y encima se aplica lo que
+    // la cocina marcó y todavía no subió (así lo listo se va descontando y no vuelve a aparecer)
+    const box = useOutbox();
+    const opsRef = useRef<QueuedOp[]>(box.ops);
+    opsRef.current = box.ops;
     const load = useCallback(async () => {
         try {
-            const d = await signedFetch<Board>(keys, "GET", `/device/kitchen${q}`);
-            skew.current = new Date(d.now).getTime() - Date.now();
+            const d = withPending(await signedFetch<Board>(keys, "GET", `/device/kitchen${q}`), opsRef.current);
+            if (isNetOnline()) skew.current = new Date(d.now).getTime() - Date.now();
             const keysNow = new Set(d.tickets.map((t) => t.key));
             // La primera carga (o al cambiar de estación) no suena
             if (known.current && known.current.station === d.station) {
@@ -101,16 +107,26 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
     }, [keys, q, fatal]);
 
     useEffect(() => { load(); }, [load]);
+    useEffect(() => { if (board) load(); }, [box.ops.length]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => {
         const id = window.setInterval(() => { if (document.visibilityState === "visible") load(); }, REFRESH_MS);
         const tick = window.setInterval(() => setNow(Date.now()), 15_000);
         return () => { window.clearInterval(id); window.clearInterval(tick); };
     }, [load]);
 
+    // Estados y "listo" se guardan si no hay conexión (suben solos al volver); lo demás necesita internet
+    const QUEUEABLE: Record<string, { label: string; okCodes: string[] }> = {
+        "/device/kitchen/lines/status": { label: "Estado de plato", okCodes: [] },
+        "/device/kitchen/tickets/bump": { label: "Comanda lista", okCodes: ["NOT_FOUND"] },
+        "/device/kitchen/tickets/move": { label: "Orden de comandas", okCodes: ["NOT_FOUND"] },
+    };
     const post = async (path: string, body: Record<string, unknown>, key?: string) => {
         setBusyKey(key ?? null);
+        const full = { ...(station ? { station } : {}), ...body };
         try {
-            await signedFetch(keys, "POST", path, { ...(station ? { station } : {}), ...body });
+            const qd = QUEUEABLE[path];
+            if (qd) await sendOrQueue(keys, { id: opId(), kind: "kitchen", path, body: full, okCodes: qd.okCodes, label: qd.label });
+            else await signedFetch(keys, "POST", path, full);
         } catch (e) { fatal(e); }
         finally { setBusyKey(null); await load(); }
     };
@@ -445,4 +461,31 @@ function SoldOut({ keys, station, onClose, onError }: { keys: CryptoKeyPair; sta
             </div>
         </Sheet>
     );
+}
+
+// Lo marcado sin internet aplicado sobre el tablero (guardado o recién llegado)
+function withPending(board: Board, ops: QueuedOp[]): Board {
+    const mine = ops.filter((o) => o.kind === "kitchen" && o.status === "pending");
+    if (!mine.length) return board;
+    const statusOf = new Map<string, Status>();
+    const bumped = new Set<string>();
+    for (const o of mine) {
+        if (o.path.endsWith("/lines/status")) for (const it of (o.body.items as { orderId: string; lineId: string }[]) || []) statusOf.set(`${it.orderId}:${it.lineId}`, o.body.status as Status);
+        if (o.path.endsWith("/tickets/bump")) bumped.add(String(o.body.key));
+    }
+    const fix = (ls: KLine[]) => ls.map((l) => (statusOf.has(`${l.orderId}:${l.lineId}`) ? { ...l, status: statusOf.get(`${l.orderId}:${l.lineId}`)! } : l));
+    const tickets = board.tickets
+        .filter((t) => !bumped.has(t.key))
+        .map((t) => ({ ...t, lines: fix(t.lines), merged: t.merged.map((m) => ({ ...m, lines: fix(m.lines) })) }));
+    // Lo que falta hacer, otra vez con lo que ya quedó listo
+    const agg = new Map<string, { name: string; options: string[]; qty: number }>();
+    for (const t of tickets) for (const l of [...t.lines, ...t.merged.flatMap((m) => m.lines)]) {
+        if (l.status === "listo" || l.status === "sin_stock") continue;
+        const k = `${l.name}|${l.options.join(", ")}`;
+        const cur = agg.get(k) ?? { name: l.name, options: l.options, qty: 0 };
+        cur.qty += l.qty;
+        agg.set(k, cur);
+    }
+    const aggregate = [...agg.values()].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, "es"));
+    return { ...board, tickets, recent: [...board.tickets.filter((t) => bumped.has(t.key)), ...board.recent], aggregate };
 }
