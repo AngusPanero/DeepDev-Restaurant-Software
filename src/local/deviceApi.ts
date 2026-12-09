@@ -13,14 +13,21 @@ export type Role = "camarero" | "caja" | "cocina" | "barra" | "encargado" | "adm
 export type DeviceKind = "sala" | "caja";
 export interface Signer { id: string; name: string; role: Role }
 export interface StaffItem { id: string; name: string; role: Role; locked: boolean }
-export interface Current { id: string; name: string; role: Role; idleMinutes: number }
+// offShift: fuera de su turno (y sin la entrada fichada): solo ve su horario y ficha
+export interface NextShift { date: string; start: string; end: string; opensAt: string }
+export interface Current { id: string; name: string; role: Role; idleMinutes: number; offShift?: boolean; nextShift?: NextShift | null }
 export interface Me {
-    device: { name: string; kind?: DeviceKind };
+    device: { name: string; kind?: DeviceKind; personal?: boolean };
     restaurant: { name: string };
     branch: { name: string; timezone: string; physicallyClosed: boolean };
     staff: StaffItem[];
     signers?: Signer[]; // en caja: quiénes pueden firmar lo que cargan o mueven
     current: Current | null;
+    // Horarios: si están activos, si se ficha en este local y si Caja / Encargado los gestionan acá
+    scheduling?: { enabled: boolean; clock: boolean; fixedOnly?: boolean; managersHere: boolean };
+    clockStaff?: StaffItem[]; // quiénes pueden fichar en este local
+    tasks?: { managersHere: boolean }; // Caja / Encargado pueden crear tareas en este local
+    cash?: { managersHere: boolean; viewer: boolean }; // Caja / Encargado hacen el arqueo acá; quien está tiene permiso de balances
 }
 export type Shape = "square" | "rect2" | "rect3" | "round" | "single" | "bar";
 export interface PlanTable { key: string; label: string; shape: Shape; x: number; y: number; rot: 0 | 90; seats: number }
@@ -101,9 +108,8 @@ export async function parse(res: Response) {
 export const API_PREFIX = new URL(API || "/", window.location.origin).pathname.replace(/\/+$/, "");
 
 // opts.offline: operación hecha sin internet que sube ahora (hora en que pasó y número del equipo)
-export async function signedFetch<T>(keys: CryptoKeyPair, method: "GET" | "POST", path: string, body?: unknown, opts?: { offline?: { at: number; seq: number } }): Promise<T> {
+async function signRequest(keys: CryptoKeyPair, method: "GET" | "POST", path: string, bodyStr: string) {
     const url = new URL(API + path, window.location.origin);
-    const bodyStr = body === undefined ? "" : JSON.stringify(body);
     const ts = String(Date.now());
     const nonce = b64url(crypto.getRandomValues(new Uint8Array(18)).buffer as ArrayBuffer);
     const bodyHash = hex(await crypto.subtle.digest("SHA-256", enc.encode(bodyStr)));
@@ -112,6 +118,12 @@ export async function signedFetch<T>(keys: CryptoKeyPair, method: "GET" | "POST"
     const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, keys.privateKey, enc.encode(message));
     const headers: Record<string, string> = { "X-Device-Ts": ts, "X-Device-Nonce": nonce, "X-Device-Sig": b64url(sig), "X-App-Build": APP_BUILD };
     if (bodyStr) headers["Content-Type"] = "application/json";
+    return { url, headers };
+}
+
+export async function signedFetch<T>(keys: CryptoKeyPair, method: "GET" | "POST", path: string, body?: unknown, opts?: { offline?: { at: number; seq: number } }): Promise<T> {
+    const bodyStr = body === undefined ? "" : JSON.stringify(body);
+    const { url, headers } = await signRequest(keys, method, path, bodyStr);
     if (opts?.offline) { headers["X-Offline-At"] = String(Math.round(opts.offline.at)); headers["X-Offline-Seq"] = String(opts.offline.seq); }
     const cacheable = method === "GET" && isCacheable(path);
     let res: Response;
@@ -130,6 +142,20 @@ export async function signedFetch<T>(keys: CryptoKeyPair, method: "GET" | "POST"
     const data = await parse(res);
     if (cacheable) void cachePut(path, data);
     return data as T;
+}
+
+// Archivo firmado (por ejemplo el PDF del balance): POST con el cuerpo en JSON, vuelve un Blob.
+// Sin caché ni modo sin conexión: si falla, falla.
+export async function signedFetchBlob(keys: CryptoKeyPair, path: string, body: unknown): Promise<Blob> {
+    const bodyStr = JSON.stringify(body);
+    const { url, headers } = await signRequest(keys, "POST", path, bodyStr);
+    let res: Response;
+    try {
+        res = await fetch(url, { method: "POST", credentials: "include", cache: "no-store", headers, body: bodyStr, signal: AbortSignal.timeout(30000) });
+    } catch (e) { netResult(false); throw e; }
+    netResult(true);
+    if (!res.ok) await parse(res); // tira el DeviceError con el código del back
+    return res.blob();
 }
 
 // ── Conexión con el servidor ─────────────────────────────────────────────────
@@ -256,6 +282,22 @@ export function messageFor(err: unknown): string {
         case "POINTS_ZERO": return "No hay puntos para canjear en esta cuenta.";
         case "POINTS_CHANGED": return "Los puntos del cliente cambiaron. Probá de nuevo.";
         case "NO_DISCOUNT": return "La cuenta no tiene descuento.";
+        // ── Horarios y fichaje ──
+        case "TASK_NOT_DUE": return "Esa tarea ya no está vigente. Se actualizó la lista.";
+        case "TASK_ALREADY_DONE": return err.data.by ? `Ya la hizo ${err.data.by}.` : "Ya está realizada.";
+        case "TASK_LIMIT": return `Máximo ${err.data.max ?? 200} tareas activas por local.`;
+        case "OFF_SHIFT": return "Estás fuera de tu horario: podés ver tu horario y fichar. Si te piden quedarte, fichá la entrada.";
+        case "CLOCK_FIXED_ONLY": return "En este equipo no se ficha: es un celular personal. Fichá en una tablet o en la caja del local.";
+        case "CLOCK_DISABLED": return "El fichaje no está activado. Lo activa el dueño desde su panel.";
+        case "CLOCK_NEEDS_INTERNET": return "Sin internet no se puede fichar: la hora la pone el servidor. Probá cuando vuelva la conexión.";
+        case "BRANCH_NO_LOCATION": return "El dueño todavía no guardó la ubicación del local: así no se puede fichar.";
+        case "OUT_OF_RANGE": return `Estás a ${err.data.distanceM ?? "?"} m del local y se ficha a menos de ${err.data.radiusM ?? "?"} m. Fichá cuando llegues.`;
+        case "LOCATION_INACCURATE": return `La ubicación del equipo es poco precisa (±${err.data.accuracyM ?? "?"} m; hace falta ±${err.data.maxM ?? "?"} m o menos). Activá la ubicación precisa o el GPS y probá de nuevo.`;
+        case "ALREADY_IN": return "Ya tenés la entrada fichada.";
+        case "NOT_IN": return err.data.staleSince ? "Tu última entrada quedó sin salida (es de hace más de 16 h): avisale al dueño para que la corrija. Ahora fichá la entrada." : "No tenés una entrada fichada.";
+        case "SCHEDULING_DISABLED": return "Los horarios no están activados.";
+        case "NEEDS_INTERNET": return "Sin internet no se pueden cambiar horarios.";
+        case "PAST_LOCKED": return "Los días que ya pasaron solo los puede cambiar el dueño.";
     }
     return "No se pudo completar. Probá de nuevo.";
 }

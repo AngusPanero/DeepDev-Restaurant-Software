@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "./localDevice.css";
 import { UseTheme } from "../contexts/ThemeContext";
 import { WaiterView } from "./WaiterView";
@@ -8,10 +8,16 @@ import { Keypad } from "./PinModal";
 import { InstallHint, PwaUpdater } from "../pwa/PwaPrompt";
 import { cachePut, cachedSince, clearLocalData, flushOutbox, setOutboxStaff, useOutbox, OUTBOX_EVENT } from "./outbox";
 import { ConflictsBadge } from "./Conflicts";
+import { ClockPanel, MySchedule } from "./ClockSheet";
+import { TaskSheet } from "./TaskSheet";
+import { Tasks, taskMessage, type Board, type TasksApi } from "../encargado/Tasks";
+import { CashDesk, cashMessage, type BalanceData, type CashApi, type CashState, type CloseResult } from "../encargado/Cash";
+import { Sheet } from "./Sheet";
+import { Schedule, dayLong, scheduleMessage, type Attendance, type Calendar, type ScheduleApi } from "../encargado/Schedule";
 // Densidad compacta: va al final para pisar solo los tamaños
 import "./density.css";
 import { NET_EVENT, hhmm, isNetOnline, setBranchTimezone,
-    API, APP_BUILD, DeviceError, ROLE_LABELS, clearKeys, loadKeys, messageFor, parse, saveKeys, signedFetch,
+    API, APP_BUILD, DeviceError, ROLE_LABELS, clearKeys, loadKeys, messageFor, parse, saveKeys, signedFetch, signedFetchBlob,
     type Current, type Me, type StaffItem,
 } from "./deviceApi";
 
@@ -97,6 +103,12 @@ export default function LocalDevice() {
     const [blocked, setBlocked] = useState<string>("");
     const [blockedCode, setBlockedCode] = useState<string>("");
     const [confirmForget, setConfirmForget] = useState(false);
+    // Horarios: pantalla de fichar (sin entrar al equipo) y hojas de "Mi horario" / "Horarios"
+    const [clockMode, setClockMode] = useState(false);
+    const [sheet, setSheet] = useState<null | "mine" | "manage" | "tasks" | "cash">(null);
+    // Tareas del empleado: la hoja se abre sola cuando le toca algo
+    const [tasksOpen, setTasksOpen] = useState(false);
+    const [taskCount, setTaskCount] = useState(0);
     const lastTouch = useRef(Date.now());
     // Por qué se pide código (diagnóstico visible en la pantalla de vinculación)
     const [unpairedReason, setUnpairedReason] = useState<string>("");
@@ -122,6 +134,12 @@ export default function LocalDevice() {
             }
             if (["DEVICE_SIGNATURE", "DEVICE_REPLAY", "RESTAURANT_DISABLED", "BRANCH_INACTIVE", "DEVICE_CLOCK"].includes(err.code)) {
                 setBlockedCode(err.code); setBlocked(messageFor(err)); setStage("blocked"); return;
+            }
+            // Se terminó su turno mientras estaba adentro: pasa a ver solo su horario
+            if (err.code === "OFF_SHIFT") {
+                setMe((m) => (m?.current ? { ...m, current: { ...m.current, offShift: true, nextShift: (err.data.next as Current["nextShift"]) ?? null } } : m));
+                setError(null);
+                return;
             }
             if (["STAFF_SESSION_EXPIRED", "STAFF_LOGIN_REQUIRED", "BRANCH_CLOSED"].includes(err.code)) {
                 setMe((m) => (m ? { ...m, current: null } : m));
@@ -204,6 +222,7 @@ export default function LocalDevice() {
         try { await signedFetch(keys, "POST", "/device/staff/logout"); } catch { /* el servidor igual la vence */ }
         setMe((m) => (m ? { ...m, current: null } : m));
         setWho(null); setPin(""); setConfirmForget(false);
+        setTaskCount(0); setTasksOpen(false); setSheet(null);
         if (msg) setError(msg);
         refresh(keys);
     }, [keys, refresh]);
@@ -274,6 +293,59 @@ export default function LocalDevice() {
         }
     };
 
+    // Horarios desde el equipo (Caja / Encargado habilitado o el dueño), cada cambio con SU clave
+    const scheduleApi: ScheduleApi | null = useMemo(() => {
+        if (!keys) return null;
+        const post = (path: string, body: unknown) => signedFetch<unknown>(keys, "POST", path, body).then(() => undefined);
+        return {
+            calendar: (from, to) => signedFetch<Calendar>(keys, "GET", `/device/schedule/calendar?from=${from}&to=${to}`),
+            saveRule: (id, body, pin) => post(id ? `/device/schedule/rules/${encodeURIComponent(id)}` : "/device/schedule/rules", { ...body, pin }),
+            removeRule: (id, pin) => post(`/device/schedule/rules/${encodeURIComponent(id)}/remove`, { pin }),
+            setDays: (body, pin) => post("/device/schedule/days", { ...body, pin }),
+            removeDays: (body, pin) => post("/device/schedule/days/remove", { ...body, pin }),
+            addAbsence: (body, pin) => post("/device/schedule/absences", { ...body, pin }),
+            removeAbsence: (id, pin) => post(`/device/schedule/absences/${encodeURIComponent(id)}/remove`, { pin }),
+            copyWeek: (body, pin) => post("/device/schedule/copy-week", { ...body, pin }),
+            publish: (pin) => post("/device/schedule/publish", { pin }),
+            discard: (pin) => post("/device/schedule/discard", { pin }),
+            attendance: (date) => signedFetch<Attendance>(keys, "GET", `/device/schedule/attendance?date=${date}`),
+            authorize: (entryId, kind, pin) => post(`/device/schedule/entries/${encodeURIComponent(entryId)}/authorize`, { kind, pin }),
+        };
+    }, [keys]);
+    // Tareas desde el equipo (Caja / Encargado habilitado o el dueño), cada cambio con SU clave
+    const tasksApi: TasksApi | null = useMemo(() => {
+        if (!keys) return null;
+        return {
+            board: (date) => signedFetch<Board>(keys, "GET", `/device/tasks/board?date=${date}`),
+            save: (id, body, pin) => signedFetch<unknown>(keys, "POST", id ? `/device/tasks/manage/${encodeURIComponent(id)}` : "/device/tasks/manage", { ...body, pin }).then(() => undefined),
+            archive: (id, pin) => signedFetch<unknown>(keys, "POST", `/device/tasks/manage/${encodeURIComponent(id)}/archive`, { pin }).then(() => undefined),
+        };
+    }, [keys]);
+    // Caja (arqueo) desde el equipo, cada acción con SU clave. El token de balances viaja en el cuerpo.
+    const cashApi: CashApi | null = useMemo(() => {
+        if (!keys) return null;
+        const post = <T,>(path: string, body: unknown) => signedFetch<T>(keys, "POST", path, body);
+        const sid = (id: string) => encodeURIComponent(id);
+        return {
+            state: () => signedFetch<CashState>(keys, "GET", "/device/cash/state"),
+            open: (deviceId, counted, pin) => post("/device/cash/open", { deviceId, ...(counted ? { countedCents: counted.cents, denoms: counted.denoms } : {}), pin }).then(() => undefined),
+            move: (sessionId, body, pin) => post(`/device/cash/${sid(sessionId)}/movements`, { ...body, pin }).then(() => undefined),
+            voidMove: (sessionId, movementId, reason, pin) => post(`/device/cash/${sid(sessionId)}/movements/${sid(movementId)}/void`, { reason, pin }).then(() => undefined),
+            close: (sessionId, body, pin) => post<CloseResult>(`/device/cash/${sid(sessionId)}/close`, { ...body, pin }),
+            note: (sessionId, note, pin) => post(`/device/cash/${sid(sessionId)}/note`, { note, pin }).then(() => undefined),
+            unlock: (pin) => post<{ token: string; expiresAt: string }>("/device/cash/balance/unlock", { pin }),
+            balance: (token, from, to) => post<BalanceData>("/device/cash/balance", { token, from, to }),
+            pdf: (token, from, to) => signedFetchBlob(keys, "/device/cash/balance.pdf", { token, from, to }),
+            lock: (token) => post("/device/cash/balance/lock", { token }).then(() => undefined),
+        };
+    }, [keys]);
+    const cashError = useCallback((e: unknown) => (e instanceof DeviceError ? cashMessage(e.code, e.data) ?? messageFor(e) : messageFor(e)), []);
+    const tasksError = useCallback((e: unknown) => (e instanceof DeviceError ? taskMessage(e.code, e.data) ?? messageFor(e) : messageFor(e)), []);
+    const scheduleError = useCallback((e: unknown) => (e instanceof DeviceError ? scheduleMessage(e.code, e.data) ?? messageFor(e) : messageFor(e)), []);
+    const scheduleFatal = useCallback((e: unknown) => {
+        if (e instanceof DeviceError && ["DEVICE_NOT_PAIRED", "STAFF_SESSION_EXPIRED", "STAFF_LOGIN_REQUIRED", "BRANCH_CLOSED"].includes(e.code)) { setSheet(null); handleError(e); }
+    }, [handleError]);
+
     const forget = async () => {
         if (!keys) return;
         if (!confirmForget) { setConfirmForget(true); return; }
@@ -327,12 +399,23 @@ export default function LocalDevice() {
 
     // Equipo tipo caja: pantalla principal (plano + cuenta); solo entran Caja y el dueño
     const isCaja = me.device.kind === "caja";
+    // Gestionar horarios desde acá: el dueño siempre; Caja y Encargado si el dueño lo habilitó para este local (el back lo vuelve a validar)
+    const canTasks = !!me.current && !me.current.offShift && (me.current.role === "admin" || (!!me.tasks?.managersHere && (me.current.role === "caja" || me.current.role === "encargado")));
+    // Caja: el dueño siempre; Caja y Encargado si el dueño lo habilitó para este local (el back lo vuelve a validar)
+    const canCash = !!me.current && !me.current.offShift && (me.current.role === "admin" || (!!me.cash?.managersHere && (me.current.role === "caja" || me.current.role === "encargado")));
+    const getsTasks = !!me.current && !me.current.offShift && me.current.role !== "admin";
+    const canSchedule = !!me.current && !!me.scheduling?.enabled && (me.current.role === "admin" || (!!me.scheduling.managersHere && (me.current.role === "caja" || me.current.role === "encargado")));
     const top = (
         <>
             <p className="lc-kicker"><span>{me.restaurant.name}</span> / {me.branch.name} · {me.device.name}</p>
             {me.current && (
                 <div className="lc-who">
                     {["caja", "encargado", "admin"].includes(me.current.role) && keys && <ConflictsBadge keys={keys} />}
+                    {me.scheduling?.enabled && me.current.role !== "admin" && !me.current.offShift && <button type="button" className="lc-line" onClick={() => setSheet("mine")}>Mi horario</button>}
+                    {getsTasks && taskCount > 0 && <button type="button" className="lc-line lc-line--main" onClick={() => setTasksOpen(true)}>Tareas ({taskCount})</button>}
+                    {canCash && <button type="button" className="lc-line" onClick={() => setSheet("cash")}>Caja</button>}
+                    {canTasks && <button type="button" className="lc-line" onClick={() => setSheet("tasks")}>Gestionar tareas</button>}
+                    {canSchedule && !me.current.offShift && <button type="button" className="lc-line" onClick={() => setSheet("manage")}>Horarios</button>}
                     <span>{me.current.name} <span className="lc-dim">· {ROLE_LABELS[me.current.role]}</span></span>
                     <button type="button" className="lc-line" onClick={askOrLogout}>{isCaja ? "Cambiar de turno" : "Salir"}</button>
                 </div>
@@ -354,6 +437,26 @@ export default function LocalDevice() {
     if (me.current) {
         const c = me.current;
         const canManage = c.role === "encargado" || c.role === "admin";
+        // Fuera de su turno: solo su horario y fichar (el back responde 403 a todo lo demás)
+        if (c.offShift && keys) return (
+            <Shell top={top}>
+                <div className="lc-offshift">
+                    <p className="lc-kicker"><span>—</span> Fuera de tu horario</p>
+                    <h1 className="lc-title">Hola, {c.name}</h1>
+                    <p className="lc-text">
+                        {c.nextShift
+                            ? <>Tu próximo turno es el {dayLong(c.nextShift.date)}, de {c.nextShift.start} a {c.nextShift.end}. Podés entrar al equipo desde las {hhmm(c.nextShift.opensAt)}.</>
+                            : <>No tenés un turno publicado ahora.</>}
+                        {" "}Si te pidieron que trabajes, fichá la entrada y volvé a entrar.
+                    </p>
+                    <div className="lc-foot">
+                        {me.scheduling?.clock && !(me.scheduling.fixedOnly && me.device.personal) && <button type="button" className="lc-line lc-line--main" onClick={async () => { await logout(); setClockMode(true); }}>Fichar entrada o salida</button>}
+                        <button type="button" className="lc-line" onClick={() => logout()}>Salir</button>
+                    </div>
+                    <MySchedule keys={keys} onError={handleError} />
+                </div>
+            </Shell>
+        );
         return (
             <Shell top={top}>
                 {error && <p className="lc-notice" role="alert">{error}</p>}
@@ -363,6 +466,28 @@ export default function LocalDevice() {
                     : c.role === "cocina" || c.role === "barra"
                         ? <DashboardCocina keys={keys!} onError={handleError} />
                         : <WaiterView keys={keys!} employeeId={c.id} employeeName={c.name} onError={handleError} />}
+                {getsTasks && keys && <TaskSheet key={c.id} keys={keys} open={tasksOpen} onOpenChange={setTasksOpen} onCount={setTaskCount} onError={handleError} />}
+                {sheet === "tasks" && canTasks && tasksApi && (
+                    <Sheet title={`Tareas · ${me.branch.name}`} onClose={() => setSheet(null)}>
+                        <Tasks api={tasksApi} errorText={tasksError} onFatal={scheduleFatal} title="Tareas del local" timezone={me.branch.timezone} isOwner={c.role === "admin"} maxHistoryDays={c.role === "admin" ? 400 : 30} />
+                    </Sheet>
+                )}
+                {sheet === "cash" && canCash && cashApi && (
+                    <Sheet title={`Caja · ${me.branch.name}`} onClose={() => setSheet(null)}>
+                        <CashDesk api={cashApi} errorText={cashError} onFatal={scheduleFatal} currentId={c.id} isOwner={c.role === "admin"}
+                            signers={(me.signers?.length ? me.signers : me.staff).map((x) => ({ id: x.id, name: x.name, role: x.role }))} />
+                    </Sheet>
+                )}
+                {sheet === "mine" && keys && (
+                    <Sheet title={`Mi horario · ${c.name}`} onClose={() => setSheet(null)}>
+                        <MySchedule keys={keys} onError={(e) => { setSheet(null); handleError(e); }} />
+                    </Sheet>
+                )}
+                {sheet === "manage" && canSchedule && scheduleApi && (
+                    <Sheet title={`Horarios · ${me.branch.name}`} onClose={() => setSheet(null)}>
+                        <Schedule api={scheduleApi} errorText={scheduleError} onFatal={scheduleFatal} title="Horarios del local" timezone={me.branch.timezone} isOwner={c.role === "admin"} />
+                    </Sheet>
+                )}
                 {canManage && (
                     <div className="lc-foot">
                         <button type="button" className="lc-line lc-line--danger" onClick={forget}>{confirmForget ? "Tocá de nuevo para desvincular" : "Desvincular este equipo"}</button>
@@ -372,6 +497,13 @@ export default function LocalDevice() {
             </Shell>
         );
     }
+
+    // Fichar entrada o salida (sin entrar al equipo)
+    if (clockMode && me.scheduling?.clock && keys) return (
+        <Shell top={top}>
+            <ClockPanel keys={keys} staff={me.clockStaff ?? []} onClose={() => setClockMode(false)} onError={(e) => { setClockMode(false); handleError(e); }} />
+        </Shell>
+    );
 
     // Nadie adentro: elegir nombre y escribir la clave
     return (
@@ -396,6 +528,9 @@ export default function LocalDevice() {
                         </ul>
                     )}
                     {who && <button type="button" className="lc-line" onClick={() => { setWho(null); setPin(""); }}>← No soy yo</button>}
+                    {!who && me.scheduling?.clock && (me.scheduling.fixedOnly && me.device.personal
+                        ? <p className="lc-meta">En este celular no se ficha: se ficha en las tablets o la caja del local.</p>
+                        : <button type="button" className="lc-line lc-line--main lc-clock-btn" onClick={() => { setClockMode(true); setError(null); }}>Fichar entrada o salida</button>)}
                     {!who && <InstallHint />}
                     {!who && <p className="lc-meta lc-version">Versión {APP_BUILD.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/, "$3/$2/$1 $4:$5 UTC")} · {APP_BUILD}</p>}
                 </div>

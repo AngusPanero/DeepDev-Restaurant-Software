@@ -1,0 +1,64 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Caja (arqueo y balances). ca- sobre las clases hs- de horarios.
+   Sin cajas: escala tipográfica, líneas de 1px y números tabulares.
+   ───────────────────────────────────────────────────────────────────────────── */
+.ca { font-variant-numeric: tabular-nums; }
+
+/* Cajas del local: filas de texto, la elegida con raya de acento */
+.ca-regs { display: flex; flex-wrap: wrap; gap: 0 28px; border-bottom: 1px solid var(--hs-line); }
+.ca-reg {
+    position: relative; display: grid; gap: 3px; min-height: 52px; padding: 8px 0 12px; background: none; border: 0; cursor: pointer;
+    color: rgba(var(--hs-fg-rgb), 0.62); text-align: left;
+}
+.ca-reg::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--hs-accent); transform: scaleX(0); transform-origin: left; transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1); }
+.ca-reg--on { color: var(--hs-fg); }
+.ca-reg--on::after { transform: scaleX(1); }
+.ca-reg-name { font: 500 16px/1.2 var(--hs-display); letter-spacing: -0.015em; }
+.ca-reg-st { font: 400 13px/1.3 var(--hs-font); color: rgba(var(--hs-fg-rgb), 0.6); }
+.ca-reg:focus-visible { outline: 2px solid var(--hs-accent); outline-offset: 2px; }
+
+.ca-session { display: grid; gap: 16px; }
+.ca-session-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 10px 24px; }
+
+/* Conteo por billetes */
+.ca-counter { display: grid; gap: 10px; }
+.ca-denoms { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 0 22px; border-top: 1px solid var(--hs-line); }
+.ca-denom { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; border-bottom: 1px solid var(--hs-line); }
+.ca-denom span { font: 500 15px/1 var(--hs-display); letter-spacing: -0.01em; }
+.ca-denom input {
+    width: 56px; padding: 6px 2px; background: none; border: 0; border-bottom: 1px solid rgba(var(--hs-fg-rgb), 0.22); color: inherit; text-align: right;
+    font: 500 16px/1 var(--hs-font); font-variant-numeric: tabular-nums;
+}
+.ca-denom input:focus { outline: none; border-bottom-color: var(--hs-accent); }
+.ca-sum { margin: 0; font: 400 15px/1.3 var(--hs-font); }
+.ca-sum b { font: 500 22px/1 var(--hs-display); letter-spacing: -0.02em; margin-left: 6px; }
+
+/* Pares concepto / importe en filas con línea */
+.ca-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 28px; margin: 0; border-top: 1px solid var(--hs-line); }
+.ca-kv > div { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--hs-line); }
+.ca-kv dt { font: 400 14px/1.3 var(--hs-font); color: rgba(var(--hs-fg-rgb), 0.72); }
+.ca-kv dd { margin: 0; font: 500 15px/1.2 var(--hs-font); white-space: nowrap; }
+.ca-kv--sum { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+
+.ca-amount { font: 500 16px/1 var(--hs-display); letter-spacing: -0.01em; white-space: nowrap; }
+.ca-move--void .hs-item-name, .ca-move--void .ca-amount { text-decoration: line-through; opacity: 0.55; }
+.ca-void { flex: 1 1 100%; display: grid; gap: 8px; }
+.ca-second { display: grid; gap: 8px; padding-left: 14px; border-left: 2px solid var(--hs-warn); }
+
+/* Resultado del cierre */
+.ca-diff { margin: 0; font: 500 clamp(30px, 4vw, 48px)/1 var(--hs-display); letter-spacing: -0.04em; }
+.ca-diff--neg, .ca-neg { color: var(--hs-danger); }
+.ca-diff--pos { color: var(--hs-warn); }
+
+/* Balances */
+.ca-balance-wrap, .ca-balance, .ca-range { display: grid; gap: 14px; }
+.ca-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.ca-table { width: 100%; min-width: 720px; border-collapse: collapse; font: 400 14px/1.35 var(--hs-font); }
+.ca-table th { padding: 8px 10px 8px 0; text-align: left; font: 500 13px/1.3 var(--hs-font); color: rgba(var(--hs-fg-rgb), 0.62); border-bottom: 1px solid var(--hs-line); white-space: nowrap; }
+.ca-table td { padding: 10px 10px 10px 0; border-bottom: 1px solid var(--hs-line); vertical-align: top; }
+.ca-num { text-align: right !important; white-space: nowrap; }
+.ca-who { display: block; font-size: 12.5px; color: rgba(var(--hs-fg-rgb), 0.6); white-space: normal; }
+.ca-adjust { display: grid; gap: 6px; margin-top: 6px; text-align: left; }
+
+@media (hover: none) and (pointer: coarse) { .ca-denom input { font-size: 16px; } }
+@media (max-width: 560px) { .ca-kv, .ca-kv--sum { grid-template-columns: 1fr; } }

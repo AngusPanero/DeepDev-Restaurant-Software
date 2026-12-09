@@ -1,0 +1,40 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Tareas. Gestión (tk- sobre las clases hs- de horarios) y hoja del empleado
+   (tk-sheet, colores de /local). Sin cajas: escala tipográfica y líneas de 1px.
+   ───────────────────────────────────────────────────────────────────────────── */
+.tk-textarea {
+    width: 100%; min-height: 84px; padding: 8px 2px; resize: vertical; background: none; border: 0; border-bottom: 1px solid rgba(var(--hs-fg-rgb), 0.14);
+    border-radius: 0; color: var(--hs-fg); font: 400 16px/1.5 var(--hs-font);
+}
+.tk-textarea:focus { outline: none; border-bottom-color: var(--hs-accent); }
+.tk-desc { white-space: pre-line; }
+
+/* Tablero del día */
+.tk-board { align-items: flex-start; }
+.tk-rows { list-style: none; margin: 0; padding: 0; flex: 1 1 320px; display: grid; }
+.tk-row { display: flex; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid rgba(var(--hs-fg-rgb), 0.08); font: 400 14px/1.35 var(--hs-font); }
+.tk-row:last-child { border-bottom: 0; }
+.tk-row-name { font-weight: 600; }
+.tk-row-status { color: rgba(var(--hs-fg-rgb), 0.78); font-variant-numeric: tabular-nums; text-align: right; }
+.tk-st--done .tk-row-status, .tk-st--done_by_other .tk-row-status { color: var(--hs-accent); }
+.tk-st--doing .tk-row-status { color: var(--hs-warn); }
+.tk-st--missed .tk-row-status { color: var(--hs-danger); }
+.tk-st--scheduled .tk-row-status { color: rgba(var(--hs-fg-rgb), 0.5); }
+
+/* Hoja del empleado */
+.tk-sheet { display: grid; gap: 14px; }
+.tk-sheet-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.tk-card { display: grid; gap: 8px; padding: 16px 0 14px; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.tk-card--doing { box-shadow: inset 2px 0 0 #E8B04B; padding-left: 14px; }
+.tk-card-title { margin: 0; font: 500 clamp(22px, 2.4vw, 30px)/1.1 var(--lc-display); letter-spacing: -0.03em; text-wrap: balance; overflow-wrap: anywhere; }
+.tk-card-desc { margin: 0; font: 400 16px/1.55 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.86); white-space: pre-line; overflow-wrap: anywhere; max-width: 66ch; }
+.tk-card-meta { margin: 0; font: 500 13px/1.4 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.6); }
+.tk-card-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 24px; }
+.tk-pin { display: grid; gap: 5px; }
+.tk-pin span { font: 500 13px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.66); }
+.tk-pin input {
+    width: 160px; min-height: 44px; padding: 0 2px; background: none; border: 0; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.2);
+    border-radius: 0; color: var(--lc-fg); font: 500 20px/1 var(--lc-font); letter-spacing: 0.3em;
+}
+.tk-pin input:focus { outline: none; border-bottom-color: var(--lc-accent); }
+@media (hover: none) and (pointer: coarse) { .tk-textarea, .tk-pin input { font-size: 16px; } }

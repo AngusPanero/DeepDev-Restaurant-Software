@@ -1,0 +1,13 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Personal
+   Solo lo propio de esta sección (prefijo ad-). Lo común del panel (botones
+   tipo línea, campos, listas, colores por tema) vive en adminDashboard.css.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* Por ahora usa solo las piezas comunes (.ad-list, .ad-item, .ad-choices). */
+
+/* Horas de contrato: dos campos cortos (h y min) con su unidad al lado */
+.ad-ct-row { display: flex; gap: 18px; align-items: end; }
+.ad-ct-unit { display: inline-flex; align-items: baseline; gap: 6px; }
+.ad-ct-unit .ad-input { width: 76px; font-variant-numeric: tabular-nums; }
+.ad-ct-unit span { font: 500 14px/1 var(--ad-font); color: rgba(var(--ad-fg-rgb), 0.66); }

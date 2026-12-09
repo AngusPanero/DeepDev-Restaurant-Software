@@ -22,6 +22,7 @@ export function DevicesSection({ ctx }: { ctx: Ctx }) {
                 </div>
             </header>
             <p className="ad-text">Solo los equipos que vinculás acá pueden abrir la sala o la cocina, y cada uno queda atado a un local. Si una tablet se pierde o la roban, revocala y deja de funcionar al instante. Hasta {limits.devicesPerBranch} por local.</p>
+            <p className="ad-meta">Cada equipo es del local (tablets fijas, caja, pantallas de cocina) o el celular personal de un empleado. Si en Horarios activás “fichar solo en equipos del local”, en los celulares personales no se puede fichar.</p>
             <p className="ad-meta">Tipo Caja: es la pantalla principal (plano a un lado y la cuenta de la mesa al otro). Solo la abren las personas con rol Caja o vos, y desde ahí se cambian precios.</p>
 
             {reveal && <PairingCode {...reveal} url={localUrl} onClose={() => setReveal(null)} />}
@@ -77,6 +78,8 @@ function DeviceRow({ ctx, d, onReveal }: { ctx: Ctx; d: Device; onReveal: (r: { 
         await act.run(async () => { const { data } = await http.post(path, { pin: sent }); after?.(data); });
     };
     const [kind, setKind] = useState<DeviceKind>(d.kind ?? "sala");
+    const [personal, setPersonal] = useState<boolean>(!!d.personal);
+    const changePersonal = () => signedBody(`/admin/devices/${encodeURIComponent(d.id)}/personal`, { personal }, personal ? "Marcado como celular personal." : "Marcado como equipo del local.");
     const changeKind = () => signedBody(`/admin/devices/${encodeURIComponent(d.id)}/kind`, { kind }, "Tipo cambiado. Quien estaba adentro tiene que volver a entrar.");
     const signedBody = async (path: string, body: Record<string, unknown>, okMsg: string) => {
         if (!PIN_RE.test(pin)) return act.setError("Escribí tu clave de firma.");
@@ -92,7 +95,7 @@ function DeviceRow({ ctx, d, onReveal }: { ctx: Ctx; d: Device; onReveal: (r: { 
     return (
         <li className="ad-item">
             <div className="ad-item-row">
-                <div><p className="ad-row-name">{d.name}</p><p className="ad-row-sub">{DEVICE_KINDS[d.kind ?? "sala"].label} · {d.status === "active" ? `Vinculado ${fmtDate(d.pairedAt, ctx.data.branches.find((b) => b.id === d.branchId)?.timezone)}` : "Sin vincular"}</p></div>
+                <div><p className="ad-row-name">{d.name}</p><p className="ad-row-sub">{DEVICE_KINDS[d.kind ?? "sala"].label} · {d.personal ? "Celular personal" : "Del local"} · {d.status === "active" ? `Vinculado ${fmtDate(d.pairedAt, ctx.data.branches.find((b) => b.id === d.branchId)?.timezone)}` : "Sin vincular"}</p></div>
                 <span className={`ad-row-cell ${online ? "ad-accent" : d.status === "active" ? "" : "ad-danger"}`}>
                     {d.status === "active" ? (online ? "En uso ahora" : `Visto ${ago(d.lastSeenAt, ctx.data.branches.find((b) => b.id === d.branchId)?.timezone)}`) : expired ? "Código vencido" : "Esperando el código"}
                 </span>
@@ -106,10 +109,14 @@ function DeviceRow({ ctx, d, onReveal }: { ctx: Ctx; d: Device; onReveal: (r: { 
                         <button type="button" className="ad-line" disabled={act.busy || name.trim() === d.name} onClick={rename}>Guardar nombre</button>
                     </div>
                     <KindPicker value={kind} onChange={setKind} name={`ad-kind-${d.id}`} />
+                    <OwnerPicker value={personal} onChange={setPersonal} name={`ad-own-${d.id}`} />
                     <div className="ad-sign-bar">
                         <PinInput id={`ad-d-${d.id}`} label="Tu clave de firma" value={pin} onChange={setPin} />
                         {kind !== (d.kind ?? "sala") && (
                             <button type="button" className="ad-line ad-line--main" disabled={act.busy} onClick={changeKind}>Cambiar a {DEVICE_KINDS[kind].label}</button>
+                        )}
+                        {personal !== !!d.personal && (
+                            <button type="button" className="ad-line ad-line--main" disabled={act.busy} onClick={changePersonal}>{personal ? "Guardar como celular personal" : "Guardar como equipo del local"}</button>
                         )}
                         {d.status === "pending" && (
                             <button type="button" className="ad-line ad-line--main" disabled={act.busy}
@@ -132,6 +139,7 @@ function AddDevice({ ctx, branch, onReveal }: { ctx: Ctx; branch: Branch; onReve
     const [open, setOpen] = useState(false);
     const [name, setName] = useState("");
     const [kind, setKind] = useState<DeviceKind>("sala");
+    const [personal, setPersonal] = useState(false);
     const [pin, setPin] = useState("");
     const act = useAction(ctx);
     const submit = async (e: FormEvent) => {
@@ -141,10 +149,10 @@ function AddDevice({ ctx, branch, onReveal }: { ctx: Ctx; branch: Branch; onReve
         const sent = pin;
         setPin("");
         const done = await act.run(async () => {
-            const { data } = await http.post(`/admin/branches/${encodeURIComponent(branch.id)}/devices`, { name: name.trim(), kind, pin: sent });
+            const { data } = await http.post(`/admin/branches/${encodeURIComponent(branch.id)}/devices`, { name: name.trim(), kind, personal, pin: sent });
             if (typeof data?.code === "string") onReveal({ name: name.trim(), code: data.code, expiresAt: data.expiresAt });
         });
-        if (done) { setOpen(false); setName(""); setKind("sala"); }
+        if (done) { setOpen(false); setName(""); setKind("sala"); setPersonal(false); }
     };
     if (!open) return <button type="button" className="ad-line" onClick={() => setOpen(true)}>Vincular equipo →</button>;
     return (
@@ -152,6 +160,7 @@ function AddDevice({ ctx, branch, onReveal }: { ctx: Ctx; branch: Branch; onReve
             <label className="ad-field"><span className="ad-label">Nombre del equipo</span>
                 <input className="ad-input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === "caja" ? "Caja principal" : "Tablet sala 1"} /></label>
             <KindPicker value={kind} onChange={setKind} name={`ad-nkind-${branch.id}`} />
+            <OwnerPicker value={personal} onChange={setPersonal} name={`ad-nown-${branch.id}`} />
             {act.error && <Notice kind="error">{act.error}</Notice>}
             <div className="ad-sign-bar">
                 <PinInput id={`ad-nd-${branch.id}`} label="Tu clave de firma" value={pin} onChange={setPin} />
@@ -170,6 +179,24 @@ function KindPicker({ value, onChange, name }: { value: DeviceKind; onChange: (k
                 <button key={k} type="button" role="radio" aria-checked={value === k} className={`ad-dv-kind-opt ${value === k ? "ad-dv-kind-opt--on" : ""}`} onClick={() => onChange(k)}>
                     <span className="ad-dv-kind-name">{DEVICE_KINDS[k].label}</span>
                     <span className="ad-dv-kind-hint">{DEVICE_KINDS[k].hint}</span>
+                </button>
+            ))}
+        </div>
+    );
+}
+
+// Del local o personal: mismo estilo que el tipo (texto con raya en el elegido)
+function OwnerPicker({ value, onChange, name }: { value: boolean; onChange: (v: boolean) => void; name: string }) {
+    const opts: [boolean, string, string][] = [
+        [false, "Del local", "Tablet fija, caja o pantalla que queda en el local."],
+        [true, "Celular personal", "El teléfono de un empleado vinculado para trabajar."],
+    ];
+    return (
+        <div className="ad-dv-kind" role="radiogroup" aria-label="De quién es el equipo" id={name}>
+            {opts.map(([v, label, hint]) => (
+                <button key={label} type="button" role="radio" aria-checked={value === v} className={`ad-dv-kind-opt ${value === v ? "ad-dv-kind-opt--on" : ""}`} onClick={() => onChange(v)}>
+                    <span className="ad-dv-kind-name">{label}</span>
+                    <span className="ad-dv-kind-hint">{hint}</span>
                 </button>
             ))}
         </div>

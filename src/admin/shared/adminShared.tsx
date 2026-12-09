@@ -29,7 +29,12 @@ export interface Printer {
     floorKeys: string[]; primary: boolean; // plantas que atiende (vacío = todas) y si es la principal de su estación
     status: "active" | "revoked"; lastSeenAt: string | null; lastJobAt: string | null; failedJobs: number;
 }
-export interface Employee { id: string; name: string; role: string; branchIds: string[]; active: boolean; pinLocked: boolean }
+export interface Employee {
+    id: string; name: string; role: string; branchIds: string[]; active: boolean; pinLocked: boolean;
+    contractMinutesWeek: number | null; // horas semanales por contrato, en minutos (null = sin definir)
+}
+// Horas de contrato: "40 h 30 min" ↔ minutos
+export const contractText = (min: number | null | undefined) => (min ? `${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, "0")} min` : ""} por semana` : "Sin horas de contrato");
 export type DeviceKind = "sala" | "caja";
 export const DEVICE_KINDS: Record<DeviceKind, { label: string; hint: string }> = {
     sala: { label: "Sala", hint: "Tablets y móviles de los camareros (y pantallas de cocina)." },
@@ -37,6 +42,7 @@ export const DEVICE_KINDS: Record<DeviceKind, { label: string; hint: string }> =
 };
 export interface Device {
     id: string; branchId: string; name: string; status: "pending" | "active"; kind: DeviceKind;
+    personal: boolean; // celular personal de un empleado (no es del local)
     pairingExpiresAt: string | null; pairedAt: string | null; lastSeenAt: string | null;
 }
 export interface Overview {

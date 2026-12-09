@@ -312,7 +312,9 @@ export function localOpen(ops: QueuedOp[], tableKey: string) {
 export function pendingForTable(ops: QueuedOp[], tableKey: string) {
     return ops.filter((o) => o.tableKey === tableKey && o.kind !== "kitchen");
 }
-export const newOpId = opId;
+// Función (no copia del valor): outbox y deviceApi se importan entre sí y, según qué
+// pantalla cargue primero, opId todavía no existe cuando se evalúa este archivo
+export const newOpId = () => opId();
 
 // ¿Hay conexión con el servidor? (se actualiza con cada pedido real)
 export function useNetOnline() {

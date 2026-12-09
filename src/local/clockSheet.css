@@ -1,0 +1,49 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Fichaje y "Mi horario" en el equipo del local. Prefijo lc-ck-. Usa los
+   colores de /local (--lc-*). Sin cajas: escala tipográfica y líneas de 1px.
+   ───────────────────────────────────────────────────────────────────────────── */
+.lc-ck-actions { display: grid; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-ck-big {
+    display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 76px; padding: 0 2px;
+    background: none; border: 0; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); color: var(--lc-fg); cursor: pointer; text-align: left;
+    font: 500 clamp(24px, 2.6vw, 36px)/1.1 var(--lc-display); letter-spacing: -0.035em; transition: padding 0.4s cubic-bezier(0.16, 1, 0.3, 1), color 0.3s;
+}
+.lc-ck-big::after { content: "→"; font-size: 0.7em; color: var(--lc-accent); }
+.lc-ck-big:hover, .lc-ck-big:active { padding-left: 10px; color: var(--lc-accent); }
+.lc-ck-big:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: 2px; }
+
+.lc-ck-done { display: grid; gap: 8px; }
+.lc-ck-time { margin: 0; font: 500 clamp(64px, min(12vw, 18vh), 140px)/0.86 var(--lc-display); letter-spacing: -0.06em; color: var(--lc-accent); font-variant-numeric: tabular-nums; }
+.lc-ck-late { margin: 0; font: 600 18px/1.4 var(--lc-font); color: #E8B04B; }
+
+/* Mi horario */
+.lc-ck-my { display: grid; gap: 16px; }
+.lc-ck-ranges { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.lc-ck-range {
+    position: relative; min-height: 42px; padding: 0 0 2px; background: none; border: 0; cursor: pointer;
+    color: rgba(var(--lc-fg-rgb), 0.62); font: 500 16px/1 var(--lc-font);
+}
+.lc-ck-range::after { content: ""; position: absolute; left: 0; right: 0; bottom: 6px; height: 2px; background: var(--lc-accent); transform: scaleX(0); transform-origin: left; transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1); }
+.lc-ck-range--on { color: var(--lc-fg); }
+.lc-ck-range--on::after { transform: scaleX(1); }
+.lc-ck-range:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: 3px; }
+.lc-ck-totals { display: flex; flex-wrap: wrap; gap: 10px 36px; margin: 0; }
+.lc-ck-totals div { display: grid; gap: 4px; }
+.lc-ck-totals dt { font: 500 13px/1.2 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.62); }
+.lc-ck-totals dd { margin: 0; font: 500 clamp(26px, 2.6vw, 34px)/1 var(--lc-display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.lc-ck-days { list-style: none; margin: 0; padding: 0; border-top: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-ck-day { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(120px, 1fr); gap: 2px 18px; padding: 11px 0; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); }
+.lc-ck-day-date { margin: 0; font: 500 15px/1.3 var(--lc-font); }
+.lc-ck-day-date::first-letter { text-transform: uppercase; }
+.lc-ck-day-plan { margin: 0; font: 600 16px/1.3 var(--lc-font); font-variant-numeric: tabular-nums; text-align: right; }
+.lc-ck-day-status { grid-column: 1 / -1; margin: 0; font: 400 14px/1.4 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.72); }
+.lc-ck-day--today .lc-ck-day-date { color: var(--lc-accent); }
+.lc-ck-day--off .lc-ck-day-plan { color: rgba(var(--lc-fg-rgb), 0.45); font-weight: 500; }
+.lc-ck-st--falta, .lc-ck-st--sin_salida { color: var(--lc-danger) !important; }
+.lc-ck-st--tarde { color: #E8B04B !important; }
+
+@media (prefers-reduced-motion: reduce) { .lc-ck-big, .lc-ck-range::after { transition: none; } }
+.lc-clock-btn { justify-self: start; }
+
+/* Fuera de turno: solo su horario y fichar */
+.lc-offshift { display: grid; gap: 16px; max-width: 760px; }

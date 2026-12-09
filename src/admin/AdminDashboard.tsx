@@ -16,6 +16,9 @@ import { MenusSection } from "./menus/MenusSection";
 import { ReservasSection } from "./reservas/ReservasSection";
 import { FidelizacionSection } from "./fidelizacion/FidelizacionSection";
 import { MetricasSection } from "./metricas/MetricasSection";
+import { HorariosSection } from "./horarios/HorariosSection";
+import { TareasSection } from "./tareas/TareasSection";
+import { CajaSection } from "./caja/CajaSection";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Panel del DUEÑO del restaurante (ruta /admin, rol "admin").
@@ -41,6 +44,9 @@ const SECTIONS = [
     { id: "equipos", label: "Equipos", render: (ctx: Ctx) => <DevicesSection ctx={ctx} /> },
     { id: "impresoras", label: "Impresoras", render: (ctx: Ctx) => <PrintersSection ctx={ctx} /> },
     { id: "personal", label: "Personal", render: (ctx: Ctx) => <StaffSection ctx={ctx} /> },
+    { id: "horarios", label: "Horarios", render: (ctx: Ctx) => <HorariosSection ctx={ctx} /> },
+    { id: "tareas", label: "Tareas", render: (ctx: Ctx) => <TareasSection ctx={ctx} /> },
+    { id: "caja", label: "Caja", render: (ctx: Ctx) => <CajaSection ctx={ctx} /> },
     { id: "carta", label: "Carta", render: (ctx: Ctx) => <CartaSection ctx={ctx} /> },
     { id: "menus", label: "Menús", render: (ctx: Ctx) => <MenusSection ctx={ctx} /> },
     { id: "reservas", label: "Reservas", render: (ctx: Ctx) => <ReservasSection ctx={ctx} /> },
