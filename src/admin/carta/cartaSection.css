@@ -96,9 +96,35 @@
 .ad-menu-file:disabled { cursor: default; }
 .ad-menu-image-actions label.ad-line:focus-within { outline: 2px solid var(--ad-accent); outline-offset: 4px; }
 
+/* ── Galería (hasta 5 fotos, una es la portada) ─────────────────────────── */
+.ad-menu-gallery { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 22px 22px; }
+.ad-menu-shot { display: grid; gap: 8px; align-content: start; }
+.ad-menu-shot .ad-menu-photo { width: 100%; }
+.ad-menu-shot--cover .ad-menu-photo { box-shadow: 0 0 0 2px var(--ad-accent); }
+.ad-menu-shot-bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-bottom: 8px; border-bottom: 1px solid rgba(var(--ad-fg-rgb), 0.12); }
+.ad-menu-cover { font: 500 14px/1.3 var(--ad-font); color: var(--ad-accent); }
+
+/* ── Foto de cada variante ──────────────────────────────────────────────── */
+.ad-menu-variant { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ad-menu-variant .ad-label { margin-right: 4px; }
+.ad-menu-variant-pick, .ad-menu-variant-none {
+    padding: 0; background: none; border: 0; color: rgba(var(--ad-fg-rgb), 0.7); cursor: pointer;
+    min-height: 44px; display: inline-flex; align-items: center; font: 500 14px/1 var(--ad-font);
+}
+.ad-menu-variant-pick img { display: block; width: 48px; height: 36px; object-fit: cover; border-radius: 2px; opacity: 0.55; transition: opacity 0.2s; }
+.ad-menu-variant-pick span { width: 48px; text-align: center; }
+.ad-menu-variant-none { border-bottom: 1px solid transparent; min-height: 0; padding-bottom: 2px; }
+.ad-menu-variant--on img { opacity: 1; box-shadow: 0 0 0 2px var(--ad-accent); }
+.ad-menu-variant-none.ad-menu-variant--on { color: var(--ad-accent); border-bottom-color: var(--ad-accent); }
+.ad-menu-variant-pick:focus-visible, .ad-menu-variant-none:focus-visible { outline: 2px solid var(--ad-accent); outline-offset: 3px; }
+.ad-menu-variant-pick:disabled, .ad-menu-variant-none:disabled { cursor: default; }
+.ad-menu-variant-note { flex: 1 1 100%; margin: 0; }
+.ad-menu-count + .ad-menu-count, .ad-row-name .ad-menu-count { margin-left: 10px; }
+
 @media (max-width: 860px) {
     .ad-menu-row { grid-template-columns: 48px minmax(0, 1fr) auto; }
     .ad-menu-row > .ad-actions { grid-column: 1 / -1; justify-content: flex-start; }
     .ad-menu-thumb { width: 48px; height: 36px; }
     .ad-menu-editor { padding-left: 14px; }
+    .ad-menu-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 }

@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { UseTheme } from "../contexts/ThemeContext";
 import { UseSession } from "../contexts/SessionContext";
 import "./userDashboard.css";
+import { OnlineHistory } from "../online/OnlineHistory";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Cuenta del cliente (ruta /dashboard, rol "cliente"). Todo en un solo componente:
@@ -14,7 +15,7 @@ import "./userDashboard.css";
 //                contraseña, dejar de recibir mails y borrar la cuenta (piden la contraseña)
 //   Club       → solo si el restaurante compró el pack (el back responde available:false)
 //   Cupones    → solo si ya es socio del club
-//   Pedidos    → por ahora solo el título (todavía no hay pedidos online)
+//   Pedidos    → historial de pedidos online (detalle, lo pagado y repetir pedido)
 //
 // El QR del club dura 2 minutos y sirve una sola vez. Nada de esto decide nada:
 // el back vuelve a validar cada regla (formulario completo, socio, saldos).
@@ -510,8 +511,13 @@ export default function UserDashboard() {
                         </>
                     )}
 
-                    {/* ── Pedidos online (todavía sin lógica) ── */}
-                    {current === "pedidos" && <h2 className="ud-subtitle">Historial de pedidos online</h2>}
+                    {/* ── Pedidos online ── */}
+                    {current === "pedidos" && (
+                        <>
+                            <h2 className="ud-subtitle">Historial de pedidos online</h2>
+                            <OnlineHistory />
+                        </>
+                    )}
 
                     {error && <p className="ud-notice" role="alert">{error}</p>}
                     {ok && <p className="ud-notice ud-notice--ok" role="status">{ok}</p>}

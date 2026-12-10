@@ -19,6 +19,7 @@ import { MetricasSection } from "./metricas/MetricasSection";
 import { HorariosSection } from "./horarios/HorariosSection";
 import { TareasSection } from "./tareas/TareasSection";
 import { CajaSection } from "./caja/CajaSection";
+import { OnlineSection } from "./online/OnlineSection";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Panel del DUEÑO del restaurante (ruta /admin, rol "admin").
@@ -52,6 +53,8 @@ const SECTIONS = [
     { id: "reservas", label: "Reservas", render: (ctx: Ctx) => <ReservasSection ctx={ctx} /> },
     // Solo si el restaurante compró el pack de fidelización (el back lo vuelve a exigir)
     { id: "fidelizacion", label: "Fidelización", module: "fidelizacion", render: (ctx: Ctx) => <FidelizacionSection ctx={ctx} /> },
+    // Solo con el módulo de pedidos online (el back lo vuelve a exigir)
+    { id: "online", label: "Pedidos online", module: "pedidos_online", render: (ctx: Ctx) => <OnlineSection ctx={ctx} /> },
 ] as const satisfies ReadonlyArray<{ id: string; label: string; module?: string; render: (ctx: Ctx) => ReactNode }>;
 type SectionId = (typeof SECTIONS)[number]["id"];
 

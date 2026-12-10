@@ -151,7 +151,7 @@ function ItemRow({ data, item, open, onToggle, onUp, onDown }: {
                 ? <img className="ad-menu-thumb" src={item.imageUrl} alt="" loading="lazy" width={64} height={48} />
                 : <span className="ad-menu-thumb ad-menu-thumb--empty" aria-hidden="true" />}
             <div className="ad-row-main">
-                <p className="ad-row-name">{name}{!item.active && <span className="ad-danger ad-menu-tag"> · oculto</span>}</p>
+                <p className="ad-row-name">{name}{!item.active && <span className="ad-danger ad-menu-tag"> · oculto</span>}{item.images.length > 1 && <span className="ad-menu-count">{item.images.length} fotos</span>}</p>
                 <p className="ad-row-sub">
                     {desc}
                     {allergens.length ? <span className="ad-menu-allergens">{desc ? " · " : ""}Contiene: {allergens.join(", ")}</span> : null}

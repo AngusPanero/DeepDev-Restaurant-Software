@@ -8,7 +8,9 @@ import { http, readApiError, type Ctx } from "../shared/adminShared";
 // ─────────────────────────────────────────────────────────────────────────────
 export type Lang = "es" | "en" | "de" | "it" | "fr";
 export type I18n = Partial<Record<Lang, string>>;
-export interface Option { key: string; names: I18n; priceDeltaCents: number }
+// imageKey: foto de la variante (una de las fotos del plato). Se elige aparte, sin clave; el editor no la manda al guardar.
+export interface Option { key: string; names: I18n; priceDeltaCents: number; imageKey?: string | null }
+export interface ItemImage { key: string; url: string | null; thumbUrl: string | null }
 export interface Group { key: string; names: I18n; min: number; max: number; options: Option[] }
 export interface Category { id: string; names: I18n; active: boolean; position: number }
 export interface Item {
@@ -17,6 +19,7 @@ export interface Item {
     diet: { vegetarian: boolean; vegan: boolean; glutenFree: boolean };
     modifierGroups: Group[]; branchIds: string[]; active: boolean; position: number;
     imageUrl: string | null; hasImage: boolean;
+    images: ItemImage[]; coverKey: string | null; // hasta images.max fotos; coverKey = portada
 }
 export interface Step { key: string; names: I18n; min: number; max: number; itemIds: string[] }
 export interface MenuSet {
@@ -26,7 +29,7 @@ export interface MenuSet {
 export interface MenuData {
     currency: string; languages: Lang[]; allergens: string[]; courses: string[]; stations: string[];
     limits: { categories: number; items: number; groups: number; options: number; sets: number; steps: number; itemsPerStep: number };
-    images: { enabled: boolean; maxBytes: number; formats: string[] };
+    images: { enabled: boolean; maxBytes: number; formats: string[]; max: number };
     categories: Category[]; items: Item[]; sets: MenuSet[];
 }
 

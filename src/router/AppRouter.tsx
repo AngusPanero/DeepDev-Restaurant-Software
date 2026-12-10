@@ -13,7 +13,6 @@ import Error404 from "../processMessages/Error404";
 import CompanyInfo from "../company/CompanyInfo";
 import Products from "../products/Products";
 import Cookies from "../cookies/Cookies";
-import Lab from "../lab/Lab";
 /* import Loader from "../loader/Loader"; */
 import AdminDashboard from "../admin/AdminDashboard";
 import PoliticaPrivacidad from "../PoliticasGenerales/PoliticasPrivacidad";
@@ -21,6 +20,7 @@ import UserDashboard from "../user/UserDashboard";
 import TerminosCondiciones from "../PoliticasGenerales/TerminosCondiciones";
 import SuperAdminDashboard from "../superAdmin/SuperAdminDashboard";
 import LocalDevice from "../local/LocalDevice";
+import Online, { OnlineStatus } from "../online/Online";
 /* import MaintenanceGate from "../maintenance/MaintenanceGate"; */
 
 // Rutas a pantalla completa: sin navbar, sin footer y sin banner de cookies.
@@ -45,9 +45,8 @@ const AppRouter = () => {
                 </SiteChrome>
                 <Routes>
                     <Route path="/" element={<Home />} />
-                    <Route path="/lab" element={<Lab />} />
                     <Route path="/products" element={<Products />} />
-                    <Route path="/Company" element={<CompanyInfo />} />
+                    <Route path="/company" element={<CompanyInfo />} />
                     <Route path="/contact" element={<Contact />} />
                     <Route path="/policy-cookies" element={<PoliticaCookiesCorporate />} />
                     <Route path="/policy-privacy" element={<PoliticaPrivacidad />} />
@@ -58,6 +57,9 @@ const AppRouter = () => {
                     <Route path="/ok" element={<ProcessOk processMessage="Proceso completado con éxito" />} /> */}
                     {/* Tiene Acceso solo el admin con la prop pasada */}
                     <Route path="/local" element={<LocalDevice />} />
+                    {/* Pedidos online (públicos: el back decide si el restaurante tiene el módulo) */}
+                    <Route path="/onlineOrders" element={<Online />} />
+                    <Route path="/onlineOrders/estado" element={<OnlineStatus />} />
                     <Route path="/admin" element={<PrivateRoute role="admin"><AdminDashboard /></PrivateRoute>} />
                     <Route path="/superadmin" element={<PrivateRoute role="superadmin"><SuperAdminDashboard /></PrivateRoute>} />
                     <Route path="/dashboard" element={<PrivateRoute role="cliente"><UserDashboard /></PrivateRoute>} />

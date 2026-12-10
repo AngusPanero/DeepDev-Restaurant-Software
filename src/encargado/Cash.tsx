@@ -175,7 +175,7 @@ export function CashDesk({ api, errorText, onFatal, currentId, signers, isOwner 
     const load = useCallback(async () => {
         try {
             const s = await api.state();
-            setState(s); setError(null);
+            setState(s); // el error se limpia al hacer algo bien, no al recargar (si no, desaparece enseguida)
             setDeviceId((d) => (d && s.registers.some((r) => r.deviceId === d) ? d : (s.registers.find((r) => r.deviceId === s.currentDeviceId) ?? s.registers[0])?.deviceId ?? ""));
         } catch (e) { onFatal?.(e); setError(errorText(e)); }
     }, [api, errorText, onFatal]);
@@ -665,7 +665,7 @@ export function BalanceView({ data, sessionExtra }: { data: BalanceData; session
                                         {fmt(r.diffCents, cur)}
                                         {r.adjustmentCents !== 0 && <span className="ca-who">ajuste {fmt(r.adjustmentCents, cur)}</span>}
                                         {r.closeNote && <span className="ca-who">“{r.closeNote}” · {r.noteBy}</span>}
-                                        {sessionExtra?.(r)}
+                                        {sessionExtra && <span className="ca-extra">{sessionExtra(r)}</span>}
                                     </td>
                                     <td className="ca-num">{fmt(r.leftCents, cur)}</td>
                                 </tr>

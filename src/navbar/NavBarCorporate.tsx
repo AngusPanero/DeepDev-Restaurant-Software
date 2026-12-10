@@ -19,18 +19,19 @@ import "./navBarCorporate.css";
  * - Toma el color de la sección del Home que tiene debajo (fondo, texto y acento).
  * - Se esconde al bajar y reaparece al subir; la línea inferior marca el avance del scroll.
  * - Links tipo línea: las letras suben en ola y el subrayado se completa.
- * - Selector de idioma (es-AR / es-ES / de-CH / en) en desktop y en el menú mobile.
+ * - Selector de idioma (es-AR / es-ES / de-CH / en / fr / it) en desktop y en el menú mobile.
  * - Menú mobile a pantalla completa.
  */
 
-type NavKey = "products" | "lab" | "company" | "contact";
+type NavKey = "company" | "reservations" | "shows" | "menuPage" | "onlineOrders";
 
 // TODO (Angus): ajustá las rutas a las páginas reales del proyecto.
 const NAV_LINKS: { key: NavKey; to: string }[] = [
-    { key: "products", to: "/products" },
     { key: "company", to: "/company" },
-    { key: "lab", to: "/lab" },
-    { key: "contact", to: "/contact" },
+    { key: "reservations", to: "/reservations" },
+    { key: "shows", to: "/shows" },
+    { key: "menuPage", to: "/menu" },
+    { key: "onlineOrders", to: "/onlineOrders" },
 ];
 
 const LANG_KEY = "dd_lang_chosen"; // misma clave que usa el selector del Home
@@ -47,7 +48,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const navbarTexts = (texts: TextsConfig, language: string): LandingTexts["navbar"] => {
     const own = texts[language]?.landing?.navbar;
     if (own) return own;
-    const fb: LandingLocale = language.startsWith("de") ? "de-CH" : language === "es" ? "es-AR" : "en";
+    const fb: LandingLocale = language.startsWith("de") ? "de-CH" : language === "es" ? "es-AR" : language.startsWith("fr") ? "fr" : language.startsWith("it") ? "it" : "en";
     return LANDING[fb].navbar;
 };
 
@@ -216,8 +217,8 @@ const NavBarCorporate = () => {
 
     const closeMobile = () => setMobileOpen(false);
 
-    // "lab" no existe en el nav original del contexto: su etiqueta sale de landing.navbar
-    const labelOf = (key: NavKey) => (key === "lab" ? nb.lab : nav[key]) ?? "";
+    // Las etiquetas de los links salen de landing.navbar (están en todos los idiomas)
+    const labelOf = (key: NavKey) => nb[key] ?? "";
     const desktopLinks = NAV_LINKS.map((l) => ({ label: labelOf(l.key), to: l.to }));
     // Link de la sesión: admin → /admin · cualquier otra cuenta → /dashboard
     const sessionLink = user

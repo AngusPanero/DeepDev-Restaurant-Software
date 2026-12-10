@@ -1,0 +1,84 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Pedidos online en la caja. oo- sobre las clases hs- de horarios (mismos
+   colores del lugar donde se monta). Sin cajas: filas con línea fina.
+   ───────────────────────────────────────────────────────────────────────────── */
+.oo { font-variant-numeric: tabular-nums; }
+
+/* Botón de la barra: palabra + número grande en acento; con pendientes, una raya que late */
+.oo-badge {
+    position: relative; display: inline-flex; align-items: baseline; gap: 6px; min-height: 42px; padding: 0 0 4px;
+    background: none; border: 0; cursor: pointer; color: var(--lc-fg, inherit);
+    font: 500 clamp(15px, 1.05vw, 17px)/1 var(--lc-display, "Funnel Display", system-ui, sans-serif); letter-spacing: -0.015em;
+}
+.oo-badge::after { content: ""; position: absolute; left: 0; right: 0; bottom: 6px; height: 1px; background: currentColor; opacity: 0.4; }
+.oo-badge-n { min-width: 0.6em; font: 600 1.25em/1 var(--lc-display, "Funnel Display", system-ui, sans-serif); color: var(--lc-accent, #4B92F4); letter-spacing: -0.04em; }
+.oo-badge--alert { color: var(--lc-accent, #4B92F4); }
+.oo-badge--alert .oo-badge-n { color: var(--lc-danger, #F2795A); }
+.oo-badge--alert::after { height: 2px; opacity: 1; background: linear-gradient(90deg, var(--lc-danger, #F2795A), #E8B04B); transform-origin: left; animation: oo-pulse 1.1s cubic-bezier(0.76, 0, 0.24, 1) infinite alternate; }
+.oo-badge:focus-visible { outline: 2px solid var(--lc-accent, #4B92F4); outline-offset: 3px; }
+@keyframes oo-pulse { from { transform: scaleX(0.2); } to { transform: scaleX(1); } }
+
+.oo-sound { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 0; padding-left: 12px; border-left: 2px solid var(--hs-warn); font: 500 14px/1.4 var(--hs-font); }
+
+/* Pedidos */
+.oo-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hs-line); }
+.oo-order { display: grid; gap: 10px; padding: 16px 0 18px; border-bottom: 1px solid var(--hs-line); }
+.oo-order--pending { position: relative; padding-left: 14px; }
+.oo-order--pending::before { content: ""; position: absolute; left: 0; top: 16px; bottom: 18px; width: 2px; background: var(--hs-danger); }
+.oo-order--new { animation: oo-in 1.1s cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes oo-in { from { opacity: 0; transform: translateY(-10px); } }
+.oo-order--done { gap: 4px; padding: 12px 0; }
+.oo-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.oo-head-main { display: grid; gap: 3px; min-width: 0; }
+.oo-code { margin: 0; font: 500 13px/1.3 var(--hs-font); color: rgba(var(--hs-fg-rgb), 0.62); }
+.oo-code span { color: var(--hs-accent); }
+.oo-name { margin: 0; font: 500 clamp(18px, 1.6vw, 22px)/1.15 var(--hs-display); letter-spacing: -0.02em; }
+.oo-member { font: 400 13px/1 var(--hs-font); color: var(--hs-accent); letter-spacing: 0; }
+.oo-head-side { display: grid; justify-items: end; gap: 4px; text-align: right; }
+.oo-total { font: 500 18px/1 var(--hs-display); letter-spacing: -0.02em; }
+.oo-left { font: 500 clamp(26px, 2.6vw, 36px)/0.9 var(--hs-display); letter-spacing: -0.04em; color: var(--hs-fg); }
+.oo-left--late { color: var(--hs-danger); }
+.oo-ready { font: 500 14px/1.2 var(--hs-font); color: var(--hs-accent); }
+.oo-st { font: 500 13px/1.2 var(--hs-font); color: rgba(var(--hs-fg-rgb), 0.62); }
+.oo-st--completed { color: var(--hs-accent); }
+.oo-st--rejected, .oo-st--expired, .oo-st--review { color: var(--hs-danger); }
+
+.oo-body { display: grid; gap: 6px; }
+.oo-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.oo-lines li { display: grid; grid-template-columns: 34px 1fr; gap: 6px; font: 400 15px/1.35 var(--hs-font); }
+.oo-qty { font: 500 15px/1.35 var(--hs-display); color: var(--hs-accent); }
+.oo-line-name { font-weight: 500; }
+.oo-line-sub { font-weight: 400; color: rgba(var(--hs-fg-rgb), 0.62); }
+.oo-line-note, .oo-note { font-weight: 500; color: var(--hs-warn); }
+.oo-note { margin: 0; font: 500 14px/1.4 var(--hs-font); }
+.oo-contact { margin: 0; font: 400 14px/1.4 var(--hs-font); color: rgba(var(--hs-fg-rgb), 0.74); }
+.oo-contact a { color: var(--hs-fg); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+
+/* Formularios de aceptar / rechazar */
+.oo-form { display: grid; gap: 10px; padding-top: 6px; }
+.oo-mins { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.oo-min {
+    position: relative; min-height: 46px; padding: 0 0 4px; background: none; border: 0; cursor: pointer; color: rgba(var(--hs-fg-rgb), 0.58);
+    font: 500 22px/1 var(--hs-display); letter-spacing: -0.03em;
+}
+.oo-min span { font: 400 13px/1 var(--hs-font); letter-spacing: 0; }
+.oo-min::after { content: ""; position: absolute; left: 0; right: 0; bottom: 4px; height: 2px; background: var(--hs-accent); transform: scaleX(0); transform-origin: left; transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1); }
+.oo-min--on { color: var(--hs-fg); }
+.oo-min--on::after { transform: scaleX(1); }
+.oo-min:focus-visible { outline: 2px solid var(--hs-accent); outline-offset: 2px; }
+.oo-reasons { display: grid; margin: 0; padding: 0; border: 0; border-top: 1px solid var(--hs-line); min-width: 0; }
+.oo-reasons legend { padding: 0 0 6px; }
+.oo-reason { position: relative; display: grid; grid-template-columns: 22px 1fr; align-items: center; gap: 12px; min-height: 46px; border-bottom: 1px solid var(--hs-line); cursor: pointer; font: 400 15px/1.3 var(--hs-font); color: rgba(var(--hs-fg-rgb), 0.78); }
+.oo-reason input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.oo-mark { position: relative; width: 22px; height: 2px; background: rgba(var(--hs-fg-rgb), 0.24); }
+.oo-mark::after { content: ""; position: absolute; inset: 0; background: var(--hs-accent); transform: scaleX(0); transform-origin: left; transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1); }
+.oo-reason--on { color: var(--hs-fg); font-weight: 500; }
+.oo-reason--on .oo-mark::after { transform: scaleX(1); }
+.oo-reason input:focus-visible ~ span:last-child { outline: 2px solid var(--hs-accent); outline-offset: 3px; }
+
+.oo-pause { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 22px; padding: 6px 0 10px; border-bottom: 1px solid var(--hs-line); }
+.oo-paused { color: var(--hs-warn); }
+
+@media (prefers-reduced-motion: reduce) {
+    .oo-badge--alert::after, .oo-order--new { animation: none; }
+}

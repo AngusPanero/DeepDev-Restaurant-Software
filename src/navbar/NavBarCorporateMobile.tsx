@@ -14,15 +14,16 @@ interface NavBarMobileProps {
     openLogin: () => void;
 }
 
-type NavKey = "products" | "lab" | "company" | "contact";
+type NavKey = "company" | "reservations" | "shows" | "menuPage" | "onlineOrders";
 
 // TODO (Angus): ajustá las rutas a las páginas reales del proyecto.
 const LINKS: { key: NavKey | "home"; to: string }[] = [
     { key: "home", to: "/" },
-    { key: "products", to: "/products" },
     { key: "company", to: "/company" },
-    { key: "lab", to: "/lab" },
-    { key: "contact", to: "/contact" },
+    { key: "reservations", to: "/reservations" },
+    { key: "shows", to: "/shows" },
+    { key: "menuPage", to: "/menu" },
+    { key: "onlineOrders", to: "/onlineOrders" },
 ];
 
 const LANG_KEY = "dd_lang_chosen";
@@ -32,7 +33,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const navbarTexts = (texts: TextsConfig, language: string): LandingTexts["navbar"] => {
     const own = texts[language]?.landing?.navbar;
     if (own) return own;
-    const fb: LandingLocale = language.startsWith("de") ? "de-CH" : language === "es" ? "es-AR" : "en";
+    const fb: LandingLocale = language.startsWith("de") ? "de-CH" : language === "es" ? "es-AR" : language.startsWith("fr") ? "fr" : language.startsWith("it") ? "it" : "en";
     return LANDING[fb].navbar;
 };
 
@@ -43,7 +44,7 @@ const NavBarCorporateMobile = forwardRef<HTMLDivElement, NavBarMobileProps>(
         const nav = texts[language]?.nav ?? texts.es.nav;
 
         const items = [
-            ...LINKS.map((l) => ({ label: (l.key === "home" ? nb.home : l.key === "lab" ? nb.lab : nav[l.key]) ?? "", to: l.to })),
+            ...LINKS.map((l) => ({ label: (l.key === "home" ? nb.home : nb[l.key]) ?? "", to: l.to })),
             // Con sesión: el admin ve su panel y el cliente su dashboard
             ...(user ? [user.admin === true ? { label: nb.admin, to: "/admin" } : { label: nb.dashboard, to: "/dashboard" }] : []),
         ];

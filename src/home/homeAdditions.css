@@ -1,0 +1,207 @@
+/* ═══════════════════════════════════════════════════════════════
+   HOMEADDITIONS.CSS — Historia (Intro) + Horarios
+   Se importa después de homeCorporate.css · usa sus tokens hm-
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── HISTORIA ────────────────────────────────────────────────── */
+.hm-story {
+  display              : grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap                  : 24px;
+  margin-top           : 48px;
+  padding-top          : 48px;
+  border-top           : 1px solid var(--hm-border);
+}
+
+.hm-story__facts {
+  grid-column   : 1 / span 4;
+  display       : flex;
+  flex-direction: column;
+  gap           : 40px;
+  align-self    : start;
+  position      : sticky;
+  top           : calc(var(--hm-header-h) + 40px);
+}
+
+.hm-fact {
+  display       : flex;
+  flex-direction: column;
+  gap           : 12px;
+  padding-bottom: 28px;
+  border-bottom : 1px solid var(--hm-border);
+}
+
+.hm-fact:last-child { border-bottom: none; padding-bottom: 0; }
+
+.hm-fact__v {
+  font-family         : var(--hm-font-display);
+  font-size           : clamp(56px, 6vw, 104px);
+  line-height         : 0.88;
+  letter-spacing      : -0.06em;
+  color               : var(--hm-gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.hm-fact__k {
+  max-width  : 240px;
+  font-size  : 12px;
+  line-height: 1.7;
+  color      : var(--hm-text-muted);
+}
+
+.hm-story__body {
+  grid-column   : 6 / span 7;
+  display       : flex;
+  flex-direction: column;
+  gap           : 28px;
+}
+
+.hm-story__lead {
+  margin        : 0;
+  font-family   : var(--hm-font-display);
+  font-size     : clamp(20px, 1.85vw, 28px);
+  line-height   : 1.45;
+  letter-spacing: -0.02em;
+  color         : var(--hm-text-primary);
+}
+
+.hm-story__p {
+  max-width  : 640px;
+  margin     : 0;
+  font-size  : 13.5px;
+  line-height: 1.95;
+  color      : var(--hm-text-muted);
+}
+
+.hm-story__sign {
+  display       : flex;
+  flex-direction: column;
+  gap           : 16px;
+  max-width     : 640px;
+  margin-top    : 8px;
+  padding       : 28px;
+  border        : 1px solid var(--hm-border);
+  background    : var(--hm-gold-wash);
+}
+
+.hm-story__sign p {
+  margin     : 0;
+  font-size  : 13.5px;
+  line-height: 1.9;
+  color      : var(--hm-text-primary);
+}
+
+.hm-story__sign span { font-size: 12px; color: var(--hm-gold); }
+
+.hm-intro__pillars {
+  display              : grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap                  : 32px;
+  margin-top           : 24px;
+  padding-top          : 40px;
+  border-top           : 1px solid var(--hm-border);
+}
+
+/* ── HORARIOS ────────────────────────────────────────────────── */
+.hm-sched {
+  display       : flex;
+  flex-direction: column;
+  gap           : 18px;
+}
+
+.hm-sched__row {
+  display       : flex;
+  flex-direction: column;
+  gap           : 6px;
+  padding-bottom: 18px;
+  border-bottom : 1px solid var(--hm-border);
+}
+
+.hm-sched__days { font-size: 12px; color: var(--hm-text-muted); }
+
+.hm-sched__time {
+  font-family         : var(--hm-font-display);
+  font-size           : clamp(30px, 2.8vw, 44px);
+  line-height         : 1;
+  letter-spacing      : -0.045em;
+  color               : var(--hm-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.hm-sched__row.is-closed .hm-sched__time { color: var(--hm-gold-dim); }
+
+.hm-week {
+  display              : grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap                  : 6px;
+  margin               : 0;
+  padding              : 0;
+  list-style           : none;
+}
+
+.hm-week__day {
+  display        : flex;
+  align-items    : center;
+  justify-content: center;
+  height         : 40px;
+  border         : 1px solid var(--hm-border);
+  font-size      : 11px;
+  color          : var(--hm-text-muted);
+  transition     : background 0.4s, color 0.4s, border-color 0.4s;
+}
+
+.hm-week__day.is-today {
+  background  : var(--hm-gold);
+  border-color: var(--hm-gold);
+  color       : #0A0A0A;
+}
+
+.hm-week__day.is-closed {
+  opacity        : 0.4;
+  text-decoration: line-through;
+}
+
+.hm-sched__bar {
+  height    : 2px;
+  background: var(--hm-border);
+  overflow  : hidden;
+}
+
+.hm-sched__bar-fill {
+  display         : block;
+  height          : 100%;
+  background      : var(--hm-open);
+  transform-origin: left;
+}
+
+.hm-sched__meta {
+  display        : flex;
+  justify-content: space-between;
+  flex-wrap      : wrap;
+  gap            : 8px;
+  font-size      : 11.5px;
+  color          : var(--hm-text-faint);
+}
+
+.hm-sched__left { color: var(--hm-open); }
+
+/* ── RESPONSIVE ──────────────────────────────────────────────── */
+@media (max-width: 1024px) {
+  .hm-story__facts {
+    grid-column   : 1 / -1;
+    position      : static;
+    flex-direction: row;
+    gap           : 24px;
+  }
+  .hm-fact { flex: 1; border-bottom: none; padding-bottom: 0; }
+  .hm-story__body { grid-column: 1 / -1; margin-top: 24px; }
+}
+
+@media (max-width: 768px) {
+  .hm-story { margin-top: 24px; padding-top: 32px; }
+  .hm-story__facts { flex-direction: column; gap: 28px; }
+  .hm-story__sign { padding: 22px; }
+  .hm-intro__pillars { grid-template-columns: 1fr; gap: 24px; }
+  .hm-week { gap: 4px; }
+  .hm-week__day { height: 36px; font-size: 10.5px; }
+}

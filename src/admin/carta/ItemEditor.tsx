@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { BranchChecks, Notice, PIN_RE, PinInput, centsToInput, fmtMoney, http, parseCents, readApiError, toggle, useAction, type Ctx } from "../shared/adminShared";
-import { ALLERGEN_LABELS, COURSE_LABELS, LANG_LABELS, STATION_LABELS, cleanI18n, newKey, type Group, type I18n, type Item, type MenuData } from "./menuData";
+import { ALLERGEN_LABELS, COURSE_LABELS, LANG_LABELS, STATION_LABELS, cleanI18n, nameOf, newKey, type Group, type I18n, type Item, type MenuData } from "./menuData";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Alta y edición de un plato. El back vuelve a validar todo: idiomas conocidos,
@@ -22,8 +22,12 @@ const parseDelta = (v: string): number | null => {
     const c = parseCents(neg ? t.slice(1) : t);
     return c === null ? null : neg ? -c : c;
 };
-// Mismo formato que manda el back, para saber si los extras cambiaron
-const groupsKey = (gs: Group[]) => JSON.stringify(gs.map((g) => ({ ...g, names: cleanI18n(g.names), options: g.options.map((o) => ({ ...o, names: cleanI18n(o.names) })) })));
+// Mismo formato que manda el back, para saber si los extras cambiaron (la foto de cada variante no cuenta:
+// se elige aparte y no toca precios)
+const groupsKey = (gs: Group[]) => JSON.stringify(gs.map((g) => ({
+    key: g.key, names: cleanI18n(g.names), min: g.min, max: g.max,
+    options: g.options.map((o) => ({ key: o.key, names: cleanI18n(o.names), priceDeltaCents: o.priceDeltaCents })),
+})));
 
 export function ItemEditor({ ctx, menuCtx, data, item, categoryId, onClose }: {
     ctx: Ctx; menuCtx: Ctx; data: MenuData; item?: Item; categoryId: string; onClose: () => void;
@@ -195,6 +199,7 @@ export function ItemEditor({ ctx, menuCtx, data, item, categoryId, onClose }: {
                                         <input className="ad-input" inputMode="decimal" placeholder="0,00" value={o.delta}
                                             onChange={(e) => setGroup(gi, { ...g, options: g.options.map((x, i) => (i === oi ? { ...x, delta: e.target.value } : x)) })} /></label>
                                     {g.options.length > 1 && <button type="button" className="ad-preset ad-danger" onClick={() => setGroup(gi, { ...g, options: g.options.filter((_, i) => i !== oi) })}>Quitar</button>}
+                                    {item && data.images.enabled && <VariantPhoto menuCtx={menuCtx} item={item} groupKey={g.key} optionKey={o.key} />}
                                 </li>
                             ))}
                         </ul>
@@ -209,8 +214,8 @@ export function ItemEditor({ ctx, menuCtx, data, item, categoryId, onClose }: {
 
             <BranchChecks ctx={ctx} value={branchIds} onChange={setBranchIds} prefix={`ad-it-${item?.id ?? "new"}`} label="Solo en estos locales (sin marcar = en todos)" />
 
-            {item && data.images.enabled && <ItemImage menuCtx={menuCtx} data={data} item={item} />}
-            {!item && data.images.enabled && <p className="ad-meta">La foto se suma después de crear el plato.</p>}
+            {item && data.images.enabled && <ItemPhotos menuCtx={menuCtx} data={data} item={item} />}
+            {!item && data.images.enabled && <p className="ad-meta">Las fotos se suman después de crear el plato (hasta {data.images.max}).</p>}
 
             {act.error && <Notice kind="error">{act.error}</Notice>}
             {act.ok && <Notice kind="ok">{act.ok}</Notice>}
@@ -228,67 +233,171 @@ export function ItemEditor({ ctx, menuCtx, data, item, categoryId, onClose }: {
     );
 }
 
-// ── Foto del plato: subida firmada a Cloudinary ───────────────────────────────
-// 1) el back firma (carpeta del restaurante, nombre al azar, solo jpg/png/webp)
-// 2) el navegador sube directo a Cloudinary  3) el back la verifica y la asigna
-function ItemImage({ menuCtx, data, item }: { menuCtx: Ctx; data: MenuData; item: Item }) {
-    const [busy, setBusy] = useState(false);
+// ── Fotos del plato: subida firmada a Cloudinary ──────────────────────────────
+// Por cada foto: 1) el back firma para ESTE plato (si le queda lugar; carpeta del
+// restaurante, nombre al azar, preset y formatos firmados) 2) el navegador sube
+// directo a Cloudinary 3) el back la revisa (formato, peso, medidas) y la suma.
+// Hasta data.images.max por plato; una es la portada. Quitar una la borra también
+// de Cloudinary. Sin clave de firma: las fotos no tocan precios.
+function ItemPhotos({ menuCtx, data, item }: { menuCtx: Ctx; data: MenuData; item: Item }) {
+    const [busy, setBusy] = useState<string | null>(null); // texto de lo que está haciendo
     const [error, setError] = useState<string | null>(null);
+    const [ok, setOk] = useState<string | null>(null);
+    const [confirm, setConfirm] = useState<string | null>(null); // foto a punto de quitarse
     const input = useRef<HTMLInputElement | null>(null);
+    const name = nameOf(item.names, data.languages);
+    const left = data.images.max - item.images.length;
+    const maxMb = Math.round(data.images.maxBytes / 1048576);
 
-    const upload = async (file: File) => {
-        setError(null);
-        if (!MIME[file.type]) return setError("Solo fotos JPG, PNG o WebP.");
-        if (file.size > data.images.maxBytes) return setError(`La foto pesa más de ${Math.round(data.images.maxBytes / 1048576)} MB.`);
-        setBusy(true);
+    const apiError = (err: unknown) => {
+        const e = readApiError(err);
+        if (e.sessionLost) menuCtx.onApiError(e); else setError(e.message);
+    };
+
+    const uploadOne = async (file: File) => {
+        const { data: sig } = await http.post<{ uploadUrl: string; fields: Record<string, string | number> }>(`/admin/menu/items/${encodeURIComponent(item.id)}/image-signature`, {});
+        const form = new FormData();
+        Object.entries(sig.fields).forEach(([k, v]) => form.append(k, String(v)));
+        form.append("file", file);
+        const res = await fetch(sig.uploadUrl, { method: "POST", body: form, signal: AbortSignal.timeout(60000) });
+        if (!res.ok) {
+            // Cloudinary explica el motivo en { error: { message } } (no trae datos sensibles: se muestra tal cual, como texto)
+            const body = await res.json().catch(() => null) as { error?: { message?: string } } | null;
+            const why = typeof body?.error?.message === "string" ? body.error.message.slice(0, 300) : `estado ${res.status}`;
+            console.error("Cloudinary rechazó la subida:", why);
+            throw Object.assign(new Error("cloudinary"), { cloudinary: why });
+        }
+        await http.post(`/admin/menu/items/${encodeURIComponent(item.id)}/images`, { publicId: sig.fields.public_id });
+    };
+
+    const upload = async (list: FileList) => {
+        setError(null); setOk(null); setConfirm(null);
+        const files = Array.from(list);
+        if (files.length > left) return setError(left ? `Podés subir ${left} foto${left === 1 ? "" : "s"} más (máximo ${data.images.max} por plato).` : `Ya tiene ${data.images.max} fotos: quitá una para subir otra.`);
+        const bad = files.find((f) => !MIME[f.type]);
+        if (bad) return setError(`“${bad.name}” no es JPG, PNG ni WebP.`);
+        const heavy = files.find((f) => f.size > data.images.maxBytes);
+        if (heavy) return setError(`“${heavy.name}” pesa más de ${maxMb} MB.`);
+        let done = 0;
         try {
-            const { data: sig } = await http.post<{ uploadUrl: string; fields: Record<string, string | number> }>("/admin/menu/image-signature", {});
-            const form = new FormData();
-            Object.entries(sig.fields).forEach(([k, v]) => form.append(k, String(v)));
-            form.append("file", file);
-            const res = await fetch(sig.uploadUrl, { method: "POST", body: form, signal: AbortSignal.timeout(60000) });
-            if (!res.ok) throw new Error(`Cloudinary ${res.status}`);
-            await http.post(`/admin/menu/items/${encodeURIComponent(item.id)}/image`, { publicId: sig.fields.public_id });
-            await menuCtx.reload();
+            for (const f of files) {
+                setBusy(files.length > 1 ? `Subiendo ${done + 1} de ${files.length}…` : "Subiendo…");
+                await uploadOne(f);
+                done++;
+            }
+            setOk(done === 1 ? "Foto subida." : `${done} fotos subidas.`);
         } catch (err) {
-            if ((err as { response?: unknown })?.response) {
-                const e = readApiError(err);
-                if (e.sessionLost) menuCtx.onApiError(e); else setError(e.message);
-            } else {
-                console.error("Subida de foto:", (err as Error)?.name);
-                setError("No se pudo subir la foto. Revisá la conexión y probá de nuevo.");
+            if ((err as { response?: unknown })?.response) apiError(err);
+            else {
+                const why = (err as { cloudinary?: string })?.cloudinary;
+                if (!why) console.error("Subida de foto:", (err as Error)?.name);
+                setError(why
+                    ? `Cloudinary no aceptó${done ? ` la foto ${done + 1}` : " la foto"}: ${why}`
+                    : `No se pudo subir${done ? ` la foto ${done + 1}` : " la foto"}. Revisá la conexión y probá de nuevo.`);
             }
         } finally {
-            setBusy(false);
+            setBusy(null);
             if (input.current) input.current.value = "";
+            await menuCtx.reload();
         }
     };
-    const remove = async () => {
+
+    const action = async (label: string, fn: () => Promise<unknown>, msg: string) => {
+        setBusy(label); setError(null); setOk(null);
+        try { await fn(); setOk(msg); await menuCtx.reload(); }
+        catch (err) { apiError(err); }
+        finally { setBusy(null); setConfirm(null); }
+    };
+    const base = `/admin/menu/items/${encodeURIComponent(item.id)}/images`;
+    const makeCover = (key: string) => action("Cambiando la portada…", () => http.post(`${base}/${encodeURIComponent(key)}/cover`, {}), "Portada cambiada.");
+    const remove = async (key: string) => {
+        setBusy("Quitando…"); setError(null); setOk(null);
+        try {
+            const { data: r } = await http.post<{ cleanup?: string }>(`${base}/${encodeURIComponent(key)}/delete`, {});
+            setOk(r.cleanup === "pending" ? "Foto quitada del plato. Cloudinary no respondió: quedó en el registro del servidor para borrarla a mano." : "Foto quitada (también de Cloudinary).");
+            await menuCtx.reload();
+        } catch (err) { apiError(err); }
+        finally { setBusy(null); setConfirm(null); }
+    };
+
+    return (
+        <fieldset className="ad-menu-fieldset">
+            <legend className="ad-label">Fotos · {item.images.length} de {data.images.max}</legend>
+            {item.images.length > 0 ? (
+                <ul className="ad-menu-gallery">
+                    {item.images.map((im, i) => {
+                        const cover = im.key === item.coverKey;
+                        return (
+                            <li key={im.key} className={`ad-menu-shot ${cover ? "ad-menu-shot--cover" : ""}`}>
+                                {im.url
+                                    ? <img className="ad-menu-photo" src={im.url} alt={`Foto ${i + 1} de ${name}${cover ? " (portada)" : ""}`} width={320} height={240} loading="lazy" />
+                                    : <span className="ad-menu-photo ad-menu-photo--empty">Sin vista previa</span>}
+                                <div className="ad-menu-shot-bar">
+                                    {cover
+                                        ? <span className="ad-menu-cover">Portada</span>
+                                        : <button type="button" className="ad-preset" disabled={!!busy} onClick={() => makeCover(im.key)}>Usar de portada</button>}
+                                    {confirm === im.key ? (
+                                        <>
+                                            <button type="button" className="ad-preset ad-danger" disabled={!!busy} onClick={() => remove(im.key)}>Sí, quitar</button>
+                                            <button type="button" className="ad-preset" onClick={() => setConfirm(null)}>No</button>
+                                        </>
+                                    ) : <button type="button" className="ad-preset ad-danger" disabled={!!busy} onClick={() => setConfirm(im.key)}>Quitar</button>}
+                                </div>
+                            </li>
+                        );
+                    })}
+                </ul>
+            ) : <p className="ad-meta">Sin fotos. La primera que subas queda de portada.</p>}
+            {confirm && <p className="ad-meta">Se borra del plato, de las variantes que la usan y de Cloudinary. No se puede deshacer.</p>}
+            <div className="ad-menu-image-actions">
+                {left > 0 && (
+                    <label className="ad-line">
+                        {busy ?? (item.images.length ? "Subir más fotos" : "Subir fotos")}
+                        <input ref={input} className="ad-menu-file" type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={!!busy}
+                            onChange={(e) => { if (e.target.files?.length) upload(e.target.files); }} />
+                    </label>
+                )}
+                {left <= 0 && busy && <span className="ad-meta">{busy}</span>}
+                <p className="ad-meta">JPG, PNG o WebP, hasta {maxMb} MB cada una. Máximo {data.images.max} por plato. Se recortan a 4:3.</p>
+                {error && <Notice kind="error">{error}</Notice>}
+                {ok && <Notice kind="ok">{ok}</Notice>}
+            </div>
+        </fieldset>
+    );
+}
+
+// ── Foto de una variante: una de las fotos del plato (o ninguna) ─────────────
+// Solo para opciones ya guardadas (el back comprueba que el grupo, la opción y
+// la foto sean de este plato).
+function VariantPhoto({ menuCtx, item, groupKey, optionKey }: { menuCtx: Ctx; item: Item; groupKey: string; optionKey: string }) {
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const saved = item.modifierGroups.find((g) => g.key === groupKey)?.options.find((o) => o.key === optionKey);
+    if (!item.images.length) return null;
+    if (!saved) return <p className="ad-meta ad-menu-variant-note">Guardá el plato para elegir la foto de esta opción.</p>;
+    const current = saved.imageKey ?? null;
+    const choose = async (imageKey: string | null) => {
+        if (imageKey === current) return;
         setBusy(true); setError(null);
         try {
-            await http.post(`/admin/menu/items/${encodeURIComponent(item.id)}/image/delete`, {});
+            await http.post(`/admin/menu/items/${encodeURIComponent(item.id)}/variant-image`, { groupKey, optionKey, imageKey });
             await menuCtx.reload();
         } catch (err) {
             const e = readApiError(err);
             if (e.sessionLost) menuCtx.onApiError(e); else setError(e.message);
         } finally { setBusy(false); }
     };
-
     return (
-        <div className="ad-menu-image">
-            {item.imageUrl
-                ? <img className="ad-menu-photo" src={item.imageUrl} alt={`Foto de ${Object.values(item.names)[0] ?? "el plato"}`} width={320} height={240} />
-                : <span className="ad-menu-photo ad-menu-photo--empty">Sin foto</span>}
-            <div className="ad-menu-image-actions">
-                <label className="ad-line">
-                    {busy ? "Subiendo…" : item.hasImage ? "Cambiar foto" : "Subir foto"}
-                    <input ref={input} className="ad-menu-file" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
-                        onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); }} />
-                </label>
-                {item.hasImage && <button type="button" className="ad-line ad-line--danger" disabled={busy} onClick={remove}>Quitar foto</button>}
-                <p className="ad-meta">JPG, PNG o WebP, hasta {Math.round(data.images.maxBytes / 1048576)} MB. Se recorta a 4:3.</p>
-                {error && <Notice kind="error">{error}</Notice>}
-            </div>
+        <div className="ad-menu-variant" role="group" aria-label="Foto de esta opción">
+            <span className="ad-label">Foto</span>
+            <button type="button" className={`ad-menu-variant-none ${current === null ? "ad-menu-variant--on" : ""}`} aria-pressed={current === null} disabled={busy} onClick={() => choose(null)}>Ninguna</button>
+            {item.images.map((im, i) => (
+                <button key={im.key} type="button" className={`ad-menu-variant-pick ${current === im.key ? "ad-menu-variant--on" : ""}`} aria-pressed={current === im.key}
+                    aria-label={`Usar la foto ${i + 1}`} disabled={busy} onClick={() => choose(im.key)}>
+                    {im.thumbUrl ? <img src={im.thumbUrl} alt="" width={48} height={36} loading="lazy" /> : <span>{i + 1}</span>}
+                </button>
+            ))}
+            {error && <Notice kind="error">{error}</Notice>}
         </div>
     );
 }
