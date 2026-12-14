@@ -17,6 +17,10 @@ import {
 // "Mesas cerradas": las ventas del día. Si el cliente dejó la propina en la mesa
 // (efectivo, o aparte en el datáfono), Caja la carga acá con su clave hasta 24 h
 // después del cierre; se suma a la propina de la venta y a las métricas.
+//
+// "Pedidos online": los cobros de los pedidos web aceptados (Retiro / Envío #CÓDIGO).
+// Buscador: por código de pedido online, mesa o nombre de quien cobró / abrió la
+// mesa. Filtra en este equipo lo que ya trajo el día (no le pide nada nuevo al back).
 // ─────────────────────────────────────────────────────────────────────────────
 interface Totals { count: number; amountCents: number; tipCents: number; refundedCents: number }
 // Descuentos del club del día (cupones y puntos): solo si el restaurante tiene el módulo
@@ -36,7 +40,14 @@ const FILTERS: { id: string; label: string; test: (p: LedgerPayment) => boolean 
     { id: "pendientes", label: "QR pendientes", test: (p) => p.status === "pending" },
     { id: "devueltos", label: "Con devolución", test: (p) => p.refundedCents > 0 },
     { id: "problemas", label: "A revisar", test: (p) => p.status === "review" || p.disputed },
+    { id: "online", label: "Pedidos online", test: (p) => p.tableKey === "online" },
 ];
+// Los pedidos online no son mesas: "Retiro #K7MR" / "Envío #K7MR"
+const isOnlineLabel = (label: string) => /^(Retiro|Envío) #/.test(label);
+const placeLabel = (label: string, tableKey?: string) => (tableKey === "online" || isOnlineLabel(label) ? label : `Mesa ${label}`);
+// Búsqueda sin acentos, mayúsculas ni "#": "k7mr", "#K7MR", "lucia" y "Lucía" encuentran lo mismo
+const fold = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/#/g, "").toLowerCase().trim();
+const matches = (q: string, ...fields: (string | null | undefined)[]) => !q || fields.some((f) => !!f && fold(f).includes(q));
 
 export function Payments({ keys, onError }: { keys: CryptoKeyPair; onError: (e: unknown) => void }) {
     const today = todayIn(getBranchTimezone());
@@ -49,6 +60,8 @@ export function Payments({ keys, onError }: { keys: CryptoKeyPair; onError: (e: 
     const [sales, setSales] = useState<DaySales | null>(null);
     const [tipFor, setTipFor] = useState<SaleRow | null>(null);
     const [detail, setDetail] = useState<{ sale?: string; session?: string } | null>(null);
+    const [search, setSearch] = useState("");
+    const q = fold(search).slice(0, 60);
     const load = useCallback(async () => {
         try {
             const q = `date=${encodeURIComponent(date)}`;
@@ -81,7 +94,10 @@ export function Payments({ keys, onError }: { keys: CryptoKeyPair; onError: (e: 
     const tableTips = Object.entries(day?.tableTips ?? {}) as [TableTipMethod, { count: number; amountCents: number }][];
     const tableTipTotal = tableTips.reduce((n, [, t]) => n + t.amountCents, 0);
     const net = totals.reduce((n, [, t]) => n + t.amountCents + t.tipCents - t.refundedCents, 0) + tableTipTotal;
-    const shown = (day?.payments ?? []).filter(FILTERS.find((f) => f.id === filter)!.test);
+    const shown = (day?.payments ?? []).filter(FILTERS.find((f) => f.id === filter)!.test)
+        .filter((p) => matches(q, p.tableLabel, p.by, p.reference, ...p.refunds.map((r) => r.by)));
+    const shownSales = (sales?.sales ?? []).filter((s) => matches(q, s.tableLabel, s.openedBy, ...s.tableTips.map((t) => t.by)));
+    const onlineCount = (day?.payments ?? []).filter((p) => p.tableKey === "online").length;
     return (
         <section className="lc-cob" aria-label="Cobros del día">
             <header className="lc-cob-head">
@@ -123,28 +139,34 @@ export function Payments({ keys, onError }: { keys: CryptoKeyPair; onError: (e: 
             <div className="lc-cob-filters" role="tablist" aria-label="Ver">
                 <button type="button" role="tab" aria-selected={view === "cobros"} className={`lc-pay-method ${view === "cobros" ? "lc-pay-method--on" : ""}`} onClick={() => setView("cobros")}>Cobros</button>
                 <button type="button" role="tab" aria-selected={view === "mesas"} className={`lc-pay-method ${view === "mesas" ? "lc-pay-method--on" : ""}`} onClick={() => setView("mesas")}>
-                    Mesas cerradas{sales ? ` · ${sales.sales.length}` : ""}
+                    Mesas cerradas{sales ? ` · ${q ? `${shownSales.length} de ` : ""}${sales.sales.length}` : ""}
                 </button>
             </div>
+            <label className="lc-pay-field lc-cob-search"><span>Buscar</span>
+                <input type="search" inputMode="search" autoComplete="off" maxLength={60} value={search} onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Código de pedido online (K7MR), mesa o nombre del camarero" aria-label="Buscar por código de pedido online, mesa o camarero" />
+            </label>
             {view === "cobros" ? (
                 <>
                     <div className="lc-cob-filters" role="radiogroup" aria-label="Filtrar cobros">
                         {FILTERS.map((f) => (
-                            <button key={f.id} type="button" role="radio" aria-checked={filter === f.id} className={`lc-pay-method ${filter === f.id ? "lc-pay-method--on" : ""}`} onClick={() => setFilter(f.id)}>{f.label}</button>
+                            <button key={f.id} type="button" role="radio" aria-checked={filter === f.id} className={`lc-pay-method ${filter === f.id ? "lc-pay-method--on" : ""}`} onClick={() => setFilter(f.id)}>
+                                {f.label}{f.id === "online" && onlineCount ? ` · ${onlineCount}` : ""}
+                            </button>
                         ))}
                     </div>
-                    {!day ? <p className="lc-meta">Cargando…</p> : !shown.length ? <p className="lc-meta">No hay cobros{filter !== "todos" ? " con ese filtro" : " este día"}.</p> : (
+                    {!day ? <p className="lc-meta">Cargando…</p> : !shown.length ? <p className="lc-meta">{q ? `Ningún cobro coincide con “${search.trim()}”${filter !== "todos" ? " en este filtro" : ""}.` : filter === "online" ? "No hubo pedidos online cobrados este día." : `No hay cobros${filter !== "todos" ? " con ese filtro" : " este día"}.`}</p> : (
                         <PaymentsList keys={keys} payments={shown} currency={cur} canRefund showTable onChanged={load} onError={onError}
                             onDetail={(p) => setDetail({ session: p.sessionId })} />
                     )}
                 </>
-            ) : !sales ? <p className="lc-meta">Cargando…</p> : !sales.sales.length ? <p className="lc-meta">No se cerró ninguna mesa este día.</p> : (
+            ) : !sales ? <p className="lc-meta">Cargando…</p> : !sales.sales.length ? <p className="lc-meta">No se cerró ninguna mesa este día.</p> : !shownSales.length ? <p className="lc-meta">Ninguna mesa coincide con “{search.trim()}”.</p> : (
                 <ul className="lc-paylist">
-                    {sales.sales.map((s) => (
+                    {shownSales.map((s) => (
                         <li key={s.id} className="lc-paylist-row lc-paylist-row--succeeded">
                             <div className="lc-paylist-main">
                                 <p className="lc-paylist-title">
-                                    <span className="lc-paylist-table">Mesa {s.tableLabel} · </span>
+                                    <span className="lc-paylist-table">{placeLabel(s.tableLabel)} · </span>
                                     {hhmm(s.openedAt)}–{hhmm(s.closedAt)}{s.openedBy ? ` · ${s.openedBy}` : ""}
                                 </p>
                                 <p className="lc-paylist-sub">
@@ -212,7 +234,7 @@ function TipSheet({ keys, sale, currency, onClose, onDone, onError }: {
                 setVoiding(null);
             } else {
                 await signedFetch(keys, "POST", `/device/sales/${encodeURIComponent(sale.id)}/tips`, { clientOpId: op, amountCents: cents, method, pin: sent });
-                setOk(`Propina de ${money(cents!, currency)} sumada a la mesa ${sale.tableLabel}.`);
+                setOk(`Propina de ${money(cents!, currency)} sumada a ${isOnlineLabel(sale.tableLabel) ? `el pedido ${sale.tableLabel}` : `la mesa ${sale.tableLabel}`}.`);
                 setAmount("");
                 setOp(opId()); // la próxima carga es otra operación
             }
@@ -222,7 +244,7 @@ function TipSheet({ keys, sale, currency, onClose, onDone, onError }: {
     };
 
     return (
-        <Sheet title={`Propina en mesa · Mesa ${sale.tableLabel}`} aside={`Cobrado ${money(sale.paidCents - sale.refundedCents, currency)} · propina ${money(sale.tipCents, currency)}`} onClose={onClose}>
+        <Sheet title={`Propina en mesa · ${placeLabel(sale.tableLabel)}`} aside={`Cobrado ${money(sale.paidCents - sale.refundedCents, currency)} · propina ${money(sale.tipCents, currency)}`} onClose={onClose}>
             <div className="lc-refund">
                 <p className="lc-meta">
                     Para la propina que el cliente dejó en la mesa al irse. Se suma a la propina de esta venta y queda registrada con tu nombre.
@@ -309,7 +331,7 @@ function SaleDetailSheet({ keys, query, onClose, onError }: {
     const s = d?.sale;
     const cur = d?.currency ?? "EUR";
     return (
-        <Sheet title={s ? `Mesa ${s.tableLabel} · cobrada` : "Detalle de la mesa"} aside={s ? `${hhmm(s.openedAt)}–${hhmm(s.closedAt)}` : undefined} onClose={onClose}>
+        <Sheet title={s ? `${placeLabel(s.tableLabel)} · cobrada` : "Detalle de la mesa"} aside={s ? `${hhmm(s.openedAt)}–${hhmm(s.closedAt)}` : undefined} onClose={onClose}>
             <div className="lc-sd">
                 {error && <p className="lc-notice" role="alert">{error}</p>}
                 {!d && !error && <p className="lc-meta">Cargando…</p>}

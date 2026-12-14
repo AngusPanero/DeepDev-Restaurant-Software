@@ -21,11 +21,12 @@ import TerminosCondiciones from "../PoliticasGenerales/TerminosCondiciones";
 import SuperAdminDashboard from "../superAdmin/SuperAdminDashboard";
 import LocalDevice from "../local/LocalDevice";
 import Online, { OnlineStatus } from "../online/Online";
+import Driver from "../driver/Driver";
 /* import MaintenanceGate from "../maintenance/MaintenanceGate"; */
 
 // Rutas a pantalla completa: sin navbar, sin footer y sin banner de cookies.
 // Ruta exacta o ruta + "/" (así una página futura como /locales no se esconde).
-const BARE_PATHS = ["/local"];
+const BARE_PATHS = ["/local", "/reparto"];
 
 // Va dentro del <Router>: AppRouter no puede leer la ruta porque está por fuera
 const SiteChrome = ({ children }: { children: ReactNode }) => {
@@ -63,6 +64,7 @@ const AppRouter = () => {
                     <Route path="/admin" element={<PrivateRoute role="admin"><AdminDashboard /></PrivateRoute>} />
                     <Route path="/superadmin" element={<PrivateRoute role="superadmin"><SuperAdminDashboard /></PrivateRoute>} />
                     <Route path="/dashboard" element={<PrivateRoute role="cliente"><UserDashboard /></PrivateRoute>} />
+                    <Route path="/reparto" element={<PrivateRoute role="repartidor"><Driver /></PrivateRoute>} />
                 </Routes>
                 <SiteChrome>
                     <Footer />

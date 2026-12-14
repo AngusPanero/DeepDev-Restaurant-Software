@@ -14,7 +14,7 @@ import { Tasks, taskMessage, type Board, type TasksApi } from "../encargado/Task
 import { CashDesk, cashMessage, type BalanceData, type CashApi, type CashState, type CloseResult } from "../encargado/Cash";
 import { Sheet } from "./Sheet";
 import { Schedule, dayLong, scheduleMessage, type Attendance, type Calendar, type ScheduleApi } from "../encargado/Schedule";
-import { OnlineBadge, OnlineDesk, useOnlineOrders } from "../encargado/OnlineOrders";
+import { OnlineBadge, OnlineScreen, useOnlineOrders } from "../encargado/OnlineOrders";
 // Densidad compacta: va al final para pisar solo los tamaños
 import "./density.css";
 import { NET_EVENT, hhmm, isNetOnline, setBranchTimezone,
@@ -107,6 +107,7 @@ export default function LocalDevice() {
     // Horarios: pantalla de fichar (sin entrar al equipo) y hojas de "Mi horario" / "Horarios"
     const [clockMode, setClockMode] = useState(false);
     const [sheet, setSheet] = useState<null | "mine" | "manage" | "tasks" | "cash" | "online">(null);
+    const closeSheet = useCallback(() => setSheet(null), []);
     // Tareas del empleado: la hoja se abre sola cuando le toca algo
     const [tasksOpen, setTasksOpen] = useState(false);
     const [taskCount, setTaskCount] = useState(0);
@@ -419,7 +420,7 @@ export default function LocalDevice() {
                     {["caja", "encargado", "admin"].includes(me.current.role) && keys && <ConflictsBadge keys={keys} />}
                     {me.scheduling?.enabled && me.current.role !== "admin" && !me.current.offShift && <button type="button" className="lc-line" onClick={() => setSheet("mine")}>Mi horario</button>}
                     {getsTasks && taskCount > 0 && <button type="button" className="lc-line lc-line--main" onClick={() => setTasksOpen(true)}>Tareas ({taskCount})</button>}
-                    {onlineRole && onlineDesk.available && <OnlineBadge pending={onlineDesk.count.pending} active={onlineDesk.count.active} onClick={() => setSheet("online")} />}
+                    {onlineRole && onlineDesk.available && <OnlineBadge pending={onlineDesk.count.pending} active={onlineDesk.count.active} attention={onlineDesk.count.attention} onClick={() => setSheet("online")} />}
                     {canCash && <button type="button" className="lc-line" onClick={() => setSheet("cash")}>Caja</button>}
                     {canTasks && <button type="button" className="lc-line" onClick={() => setSheet("tasks")}>Gestionar tareas</button>}
                     {canSchedule && !me.current.offShift && <button type="button" className="lc-line" onClick={() => setSheet("manage")}>Horarios</button>}
@@ -485,10 +486,10 @@ export default function LocalDevice() {
                             signers={(me.signers?.length ? me.signers : me.staff).map((x) => ({ id: x.id, name: x.name, role: x.role }))} />
                     </Sheet>
                 )}
+                {/* Pedidos online a pantalla completa (con reparto, buscador y vista lista/cuadros) */}
                 {sheet === "online" && onlineRole && onlineDesk.available && keys && (
-                    <Sheet title={`Pedidos online · ${me.branch.name}`} onClose={() => setSheet(null)}>
-                        <OnlineDesk keys={keys} onChanged={onlineDesk.refresh} soundReady={onlineDesk.soundReady} onEnableSound={onlineDesk.enableSound} onFatal={scheduleFatal} />
-                    </Sheet>
+                    <OnlineScreen title={`Pedidos online · ${me.branch.name}`} onClose={closeSheet} keys={keys} canAssign={c.role === "encargado" || c.role === "admin"}
+                        onChanged={onlineDesk.refresh} soundReady={onlineDesk.soundReady} onEnableSound={onlineDesk.enableSound} onFatal={scheduleFatal} />
                 )}
                 {sheet === "mine" && keys && (
                     <Sheet title={`Mi horario · ${c.name}`} onClose={() => setSheet(null)}>

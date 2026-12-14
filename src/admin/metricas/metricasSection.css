@@ -4,8 +4,8 @@
    Colores de serie: uno fijo por forma de pago (validados contra el fondo de
    cada tema); las series únicas y el mapa de calor usan el acento.
    ───────────────────────────────────────────────────────────────────────────── */
-.ad-root.theme-dark .mt { --mt-s-cash: #338ced; --mt-s-card: #e76624; --mt-s-qr: #00a888; --mt-s-other: #d28e05; }
-.ad-root.theme-light .mt { --mt-s-cash: #257de0; --mt-s-card: #f47230; --mt-s-qr: #00b894; --mt-s-other: #f2a600; }
+.ad-root.theme-dark .mt { --mt-s-cash: #338ced; --mt-s-card: #e76624; --mt-s-qr: #00a888; --mt-s-other: #d28e05; --mt-s-online: #a77cf2; }
+.ad-root.theme-light .mt { --mt-s-cash: #257de0; --mt-s-card: #f47230; --mt-s-qr: #00b894; --mt-s-other: #f2a600; --mt-s-online: #8b5cf6; }
 
 .mt { display: grid; gap: clamp(24px, 4vh, 40px); }
 .mt--loading .mt-kpis, .mt--loading .mt-grid { opacity: 0.5; transition: opacity 0.2s; }
@@ -116,3 +116,16 @@
 .mt-table th, .mt-table td { padding: 9px 12px 9px 0; text-align: right; border-bottom: 1px solid rgba(var(--ad-fg-rgb), 0.08); white-space: nowrap; }
 .mt-table th:first-child { text-align: left; font-weight: 500; }
 .mt-table thead th { position: sticky; top: 0; background: var(--ad-bg); font: 500 13px/1.3 var(--ad-font); color: rgba(var(--ad-fg-rgb), 0.64); border-bottom-color: rgba(var(--ad-fg-rgb), 0.2); }
+
+/* Pedidos online: cifra grande + KPIs, y tres columnas (estado, motivos, entrega y devoluciones) */
+.mt-on-top { display: grid; grid-template-columns: minmax(220px, auto) minmax(0, 1fr); gap: 18px clamp(28px, 4vw, 56px); align-items: start; }
+.mt-on-top .mt-kpis { padding-top: 6px; border-top: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); }
+.mt-on-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px clamp(24px, 3vw, 44px); }
+.mt-on-col { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.mt-on-col .ad-label, .mt-on-staff .ad-label { margin: 0; }
+.mt-on-staff { display: grid; gap: 8px; max-width: 520px; }
+@media (max-width: 1100px) { .mt-on-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+    .mt-on-top, .mt-on-grid { grid-template-columns: minmax(0, 1fr); }
+    .mt-on-top .mt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

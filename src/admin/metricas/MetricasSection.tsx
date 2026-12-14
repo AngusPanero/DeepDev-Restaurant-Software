@@ -11,28 +11,46 @@ import "./metricasSection.css";
 // por día con tooltip, mapa de calor día × hora, formas de pago, propinas,
 // platos, categorías, personal, duración de mesa, tamaño de grupo y reservas.
 // Cada número que muestra un tooltip también está a la vista o en la tabla.
+//
+// Pedidos online: los bloques de mesas (mesas, comensales, tiempo, personal,
+// mapa de calor) son solo de sala; las ventas netas de arriba suman sala + online
+// y lo online tiene su bloque (cobrado, devuelto, rechazados y anulados por
+// motivo, tiempo de respuesta, retiro / envío). Sin el módulo no aparece nada.
 // ─────────────────────────────────────────────────────────────────────────────
-type PayMethod = "cash" | "card" | "qr" | "other";
+type PayMethod = "cash" | "card" | "qr" | "other" | "online";
 interface Kpi {
     tickets: number; netCents: number; grossCents: number; tipsCents: number; guests: number;
     avgTicketCents: number; perGuestCents: number; guestsPerTable: number; tipRate: number;
     discountCents: number; discountTickets: number; voidedCents: number; refundedCents: number; avgMinutes: number;
     clubTickets: number; clubNetCents: number;
 }
-interface Day { date: string; tickets: number; netCents: number; tipsCents: number; guests: number }
+interface Day { date: string; tickets: number; netCents: number; tipsCents: number; guests: number; onlineOrders: number; onlineCents: number }
+interface Online {
+    netCents: number; chargedCents: number; refundedCents: number; orders: number; avgTicketCents: number; discountCents: number; prevNetCents: number; prevOrders: number;
+    received: number; accepted: number; rejected: number; expired: number; review: number; waiting: number; abandoned: number; notChargedCents: number;
+    acceptRate: number; avgResponseSec: number | null;
+    reasons: { reason: string; count: number; totalCents: number }[];
+    channels: { channel: "retiro" | "delivery"; count: number; totalCents: number; feeCents: number }[];
+    missing: { name: string; count: number }[];
+    staff: { name: string; accepted: number; rejected: number }[];
+    refunds: { reason: string; count: number; amountCents: number }[];
+    discounts: { kind: string; count: number; amountCents: number }[];
+}
 interface Cell { tickets: number; netCents: number; guests: number }
 interface Metrics {
     empty?: boolean;
     currency: string; timezone: string; branch: string;
     range: { from: string; to: string; days: number }; previous: { from: string; to: string };
     kpi: Kpi; prevKpi: Kpi; byDay: Day[]; heat: Cell[][];
+    total?: { netCents: number; prevNetCents: number }; // sala + online
+    online?: Online | null;
     methods: { method: PayMethod; count: number; amountCents: number; tipCents: number; tableTipCents: number }[];
     tips: { chargeCents: number; tableCents: number; tableCount: number; voidedCents: number; voidedCount: number; voidedBy: { name: string; count: number; amountCents: number }[] };
     refunds: { reason: string; count: number; amountCents: number }[];
     items: { kind: "item" | "set"; id: string | null; name: string; qty: number; totalCents: number; tickets: number; category: string }[];
     categories: { name: string; qty: number; totalCents: number }[];
     staff: ({ id: string | null; name: string } & Kpi)[];
-    branches: { id: string; name: string; tickets: number; netCents: number; tipsCents: number; guests: number }[];
+    branches: { id: string; name: string; tickets: number; netCents: number; tipsCents: number; guests: number; onlineOrders?: number; onlineCents?: number }[];
     duration: { key: string; label: string; tickets: number; netCents: number }[];
     party: { key: string; label: string; tickets: number; netCents: number }[];
     discounts: { kind: string; count: number; amountCents: number }[];
@@ -42,15 +60,21 @@ interface Metrics {
     branchList: { id: string; name: string; active: boolean }[];
 }
 
-const PAY_LABELS: Record<PayMethod, string> = { cash: "Efectivo", card: "Tarjeta (datáfono)", qr: "QR Stripe", other: "Otro" };
-const PAY_ORDER: PayMethod[] = ["cash", "card", "qr", "other"]; // color fijo por forma de pago, nunca por ranking
+const PAY_LABELS: Record<PayMethod, string> = { cash: "Efectivo", card: "Tarjeta (datáfono)", qr: "QR Stripe", other: "Otro", online: "Pedidos online" };
+const PAY_ORDER: PayMethod[] = ["cash", "card", "qr", "other", "online"]; // color fijo por forma de pago, nunca por ranking
+const ONLINE_REASONS: Record<string, string> = {
+    sin_stock: "Faltaba un producto", cerrado: "El local no podía tomar pedidos", demora: "Demasiada demora", direccion: "Fuera de la zona de envío",
+    otro: "Otro motivo", sin_respuesta: "Nadie respondió a tiempo", pago: "Venció la autorización del pago",
+};
+const fmtSec = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`);
 const REFUND_LABELS: Record<string, string> = { cliente: "Lo pidió el cliente", error: "Error al cobrar", duplicado: "Cobro duplicado", anulacion: "Anulación", producto: "Problema con el producto", otro: "Otro" };
 const DAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const DAY_METRICS = [
-    { id: "netCents", label: "Ventas" }, { id: "tickets", label: "Mesas" }, { id: "guests", label: "Comensales" }, { id: "tipsCents", label: "Propinas" },
+    { id: "netCents", label: "Ventas sala" }, { id: "tickets", label: "Mesas" }, { id: "guests", label: "Comensales" }, { id: "tipsCents", label: "Propinas" },
+    { id: "onlineCents", label: "Online" },
 ] as const;
 type DayMetric = (typeof DAY_METRICS)[number]["id"];
-const MONEY_METRICS = new Set<string>(["netCents", "tipsCents"]);
+const MONEY_METRICS = new Set<string>(["netCents", "tipsCents", "onlineCents"]);
 
 // ── Fechas (en la zona del local) ─────────────────────────────────────────────
 const todayIn = (tz?: string) => {
@@ -138,7 +162,7 @@ function Tooltip({ tip, width }: { tip: Tip | null; width: number }) {
 // ═════════════════════════════════════════════════════════════════════════════
 //  Gráfico de barras por día / semana / mes
 // ═════════════════════════════════════════════════════════════════════════════
-interface Bucket { key: string; label: string; short: string; from: string; to: string; tickets: number; netCents: number; tipsCents: number; guests: number }
+interface Bucket { key: string; label: string; short: string; from: string; to: string; tickets: number; netCents: number; tipsCents: number; guests: number; onlineOrders: number; onlineCents: number }
 function groupDays(days: Day[]): { grain: "día" | "semana" | "mes"; buckets: Bucket[] } {
     const grain = days.length <= 62 ? "día" : days.length <= 190 ? "semana" : "mes";
     const map = new Map<string, Bucket>();
@@ -154,15 +178,16 @@ function groupDays(days: Day[]): { grain: "día" | "semana" | "mes"; buckets: Bu
             label = fmtDay(`${key}-01`, { month: "long", year: "numeric" });
             short = fmtDay(`${key}-01`, { month: "short" });
         }
-        const b = map.get(key) ?? { key, label, short, from: d.date, to: d.date, tickets: 0, netCents: 0, tipsCents: 0, guests: 0 };
+        const b = map.get(key) ?? { key, label, short, from: d.date, to: d.date, tickets: 0, netCents: 0, tipsCents: 0, guests: 0, onlineOrders: 0, onlineCents: 0 };
         b.to = d.date;
         b.tickets += d.tickets; b.netCents += d.netCents; b.tipsCents += d.tipsCents; b.guests += d.guests;
+        b.onlineOrders += d.onlineOrders ?? 0; b.onlineCents += d.onlineCents ?? 0;
         map.set(key, b);
     }
     return { grain, buckets: [...map.values()] };
 }
 
-function DayBars({ days, metric, currency }: { days: Day[]; metric: DayMetric; currency: string }) {
+function DayBars({ days, metric, currency, online }: { days: Day[]; metric: DayMetric; currency: string; online: boolean }) {
     const [ref, width] = useWidth<HTMLDivElement>();
     const [tip, setTip] = useState<Tip | null>(null);
     const [hover, setHover] = useState<number | null>(null);
@@ -184,10 +209,11 @@ function DayBars({ days, metric, currency }: { days: Day[]; metric: DayMetric; c
             x: padL + step * i + step / 2, y,
             title: b.label,
             rows: [
-                { label: "ventas", value: fmtMoney(b.netCents, currency) },
+                { label: online ? "ventas en sala" : "ventas", value: fmtMoney(b.netCents, currency) },
                 { label: b.tickets === 1 ? "mesa" : "mesas", value: fmtInt(b.tickets) },
                 { label: "comensales", value: fmtInt(b.guests) },
                 { label: "propinas", value: fmtMoney(b.tipsCents, currency) },
+                ...(online ? [{ label: `online · ${fmtInt(b.onlineOrders)} ${b.onlineOrders === 1 ? "pedido" : "pedidos"}`, value: fmtMoney(b.onlineCents, currency) }] : []),
             ],
         });
     };
@@ -358,13 +384,92 @@ function Toggle<T extends string>({ value, options, onChange, label }: { value: 
 // CSV de las ventas por día (para abrir en Excel o Numbers)
 function downloadCsv(m: Metrics) {
     const esc = (v: string | number) => (typeof v === "number" ? String(v).replace(".", ",") : `"${v.replace(/"/g, '""')}"`);
-    const rows = [["Día", "Mesas", "Comensales", `Ventas (${m.currency})`, `Propinas (${m.currency})`], ...m.byDay.map((d) => [d.date, d.tickets, d.guests, d.netCents / 100, d.tipsCents / 100])];
+    const on = !!m.online;
+    const rows = [
+        ["Día", "Mesas", "Comensales", `Ventas sala (${m.currency})`, `Propinas (${m.currency})`, ...(on ? ["Pedidos online", `Ventas online (${m.currency})`] : [])],
+        ...m.byDay.map((d) => [d.date, d.tickets, d.guests, d.netCents / 100, d.tipsCents / 100, ...(on ? [d.onlineOrders ?? 0, (d.onlineCents ?? 0) / 100] : [])]),
+    ];
     const blob = new Blob(["﻿" + rows.map((r) => r.map(esc).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `ventas-${m.range.from}-a-${m.range.to}.csv`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  Pedidos online: lo cobrado, lo devuelto y lo que no se cobró (y por qué)
+// ═════════════════════════════════════════════════════════════════════════════
+function OnlineBlock({ o, cur }: { o: Online; cur: string }) {
+    const answered = o.accepted + o.rejected + o.expired;
+    const flow = [
+        { key: "a", name: "Aceptados y cobrados", value: o.accepted },
+        { key: "r", name: "Rechazados por el local", value: o.rejected },
+        { key: "e", name: "Nadie respondió a tiempo", value: o.expired },
+        { key: "v", name: "Pago en revisión", value: o.review },
+        { key: "w", name: "Esperando respuesta ahora", value: o.waiting },
+    ].filter((x) => x.value > 0);
+    return (
+        <Block n="03" title="Pedidos online" wide aside={<span className="ad-meta">{fmtInt(o.received)} {o.received === 1 ? "pedido pagado" : "pedidos pagados"} · por fecha del pedido</span>}>
+            <div className="mt-on-top">
+                <div>
+                    <p className="mt-hero">{fmtMoney(o.netCents, cur)}</p>
+                    <p className="ad-meta">
+                        {delta(o.netCents, o.prevNetCents) && <span className={`mt-d mt-d--${delta(o.netCents, o.prevNetCents)!.dir}`}>{delta(o.netCents, o.prevNetCents)!.text} · </span>}
+                        cobrado {fmtMoney(o.chargedCents, cur)}{o.refundedCents > 0 ? ` − devuelto ${fmtMoney(o.refundedCents, cur)}` : ""}
+                    </p>
+                </div>
+                <Kpis items={[
+                    { label: "Pedidos cobrados", value: fmtInt(o.orders), d: delta(o.orders, o.prevOrders) },
+                    { label: "Ticket medio", value: fmtMoney(o.avgTicketCents, cur) },
+                    { label: "Aceptados", value: fmtPct(o.acceptRate), note: answered ? `${fmtInt(o.accepted)} de ${fmtInt(answered)} respondidos` : "sin respuestas aún" },
+                    { label: "Tiempo de respuesta", value: o.avgResponseSec === null ? "—" : fmtSec(o.avgResponseSec), note: "promedio de la caja" },
+                    { label: "No cobrado", value: fmtMoney(o.notChargedCents, cur), note: `${fmtInt(o.rejected + o.expired + o.review)} pedidos` },
+                ]} />
+            </div>
+            <div className="mt-on-grid">
+                <div className="mt-on-col">
+                    <p className="ad-label">Qué pasó con los pedidos</p>
+                    <HBars label="Pedidos online por estado" rows={flow.map((x) => ({ ...x, text: fmtInt(x.value), sub: o.received ? fmtPct(pct(x.value, o.received)) : undefined }))} />
+                    {o.abandoned > 0 && <p className="ad-meta">Además, {fmtInt(o.abandoned)} {o.abandoned === 1 ? "cliente empezó a pagar y no terminó" : "clientes empezaron a pagar y no terminaron"} (no se cobró nada).</p>}
+                </div>
+                <div className="mt-on-col">
+                    <p className="ad-label">Rechazados y anulados, por motivo</p>
+                    {o.reasons.length === 0 ? <p className="ad-meta">Ningún pedido rechazado ni vencido en este período.</p> : (
+                        <HBars label="Pedidos no cobrados por motivo" rows={o.reasons.map((r) => ({
+                            key: r.reason, name: ONLINE_REASONS[r.reason] ?? r.reason, value: r.count, text: fmtInt(r.count), sub: `${fmtMoney(r.totalCents, cur)} sin cobrar`,
+                        }))} />
+                    )}
+                    {o.missing.length > 0 && (
+                        <>
+                            <p className="ad-label mt-sub">Productos que faltaron</p>
+                            <ul className="mt-plain">{o.missing.map((m) => <li key={m.name}><span>{m.name}</span><span>{fmtInt(m.count)} {m.count === 1 ? "vez" : "veces"}</span></li>)}</ul>
+                        </>
+                    )}
+                </div>
+                <div className="mt-on-col">
+                    <p className="ad-label">Retiro y envío</p>
+                    <HBars label="Pedidos online cobrados por forma de entrega" rows={(["retiro", "delivery"] as const).map((ch) => o.channels.find((c) => c.channel === ch)).filter((c): c is Online["channels"][number] => !!c).map((c) => ({
+                        key: c.channel, name: c.channel === "delivery" ? "Envío a domicilio" : "Recoger en el local", value: c.totalCents, text: fmtMoney(c.totalCents, cur),
+                        sub: `${fmtInt(c.count)} ${c.count === 1 ? "pedido" : "pedidos"}${c.feeCents ? ` · ${fmtMoney(c.feeCents, cur)} de envíos` : ""}`,
+                    }))} />
+                    <ul className="mt-plain mt-plain--big">
+                        <li><span>Devuelto después de cobrar</span><span>{fmtMoney(o.refundedCents, cur)}</span></li>
+                        {o.refunds.map((r) => <li key={r.reason} className="mt-plain-sub"><span>{REFUND_LABELS[r.reason] ?? r.reason} · {fmtInt(r.count)}</span><span>{fmtMoney(r.amountCents, cur)}</span></li>)}
+                        <li><span>Descuentos del club</span><span>{fmtMoney(o.discountCents, cur)}</span></li>
+                        {o.discounts.map((d) => <li key={d.kind} className="mt-plain-sub"><span>{d.kind === "coupon" ? "Con cupón" : d.kind === "points" ? "Con puntos" : "Otros"} · {fmtInt(d.count)}</span><span>{fmtMoney(d.amountCents, cur)}</span></li>)}
+                    </ul>
+                </div>
+            </div>
+            {o.staff.length > 0 && (
+                <div className="mt-on-staff">
+                    <p className="ad-label">Quién respondió</p>
+                    <ul className="mt-plain">{o.staff.map((s) => <li key={s.name}><span>{s.name}</span><span>{fmtInt(s.accepted)} {s.accepted === 1 ? "aceptado" : "aceptados"} · {fmtInt(s.rejected)} {s.rejected === 1 ? "rechazado" : "rechazados"}</span></li>)}</ul>
+                </div>
+            )}
+            <p className="ad-meta">Lo cobrado y lo devuelto cuentan por el día en que se aceptó el pedido; el resto, por el día en que se hizo. Un pedido rechazado o sin respuesta no se cobra: la reserva de la tarjeta se libera.</p>
+        </Block>
+    );
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -477,11 +582,13 @@ export function MetricasSection({ ctx }: { ctx: Ctx }) {
             {error && <p className="ad-notice ad-notice--error" role="alert">{error}</p>}
 
             {k.tickets === 0 ? (
-                <p className="ad-text mt-none">No se cerró ninguna mesa en este período{branch !== "all" ? " en este local" : ""}.</p>
+                <p className="ad-text mt-none">No se cerró ninguna mesa en este período{branch !== "all" ? " en este local" : ""}{data.online?.orders ? ` (sí hubo ${fmtInt(data.online.orders)} ${data.online.orders === 1 ? "pedido online" : "pedidos online"})` : ""}.</p>
             ) : null}
 
             <Kpis items={[
-                { label: "Ventas netas", value: fmtMoney(k.netCents, cur), d: delta(k.netCents, p.netCents), note: "sin propinas ni devoluciones" },
+                data.online && data.total
+                    ? { label: "Ventas netas", value: fmtMoney(data.total.netCents, cur), d: delta(data.total.netCents, data.total.prevNetCents), note: `sala ${fmtMoney(k.netCents, cur)} · online ${fmtMoney(data.online.netCents, cur)}` }
+                    : { label: "Ventas netas", value: fmtMoney(k.netCents, cur), d: delta(k.netCents, p.netCents), note: "sin propinas ni devoluciones" },
                 { label: "Mesas cerradas", value: fmtInt(k.tickets), d: delta(k.tickets, p.tickets) },
                 { label: "Ticket medio", value: fmtMoney(k.avgTicketCents, cur), d: delta(k.avgTicketCents, p.avgTicketCents), note: "por mesa" },
                 { label: "Comensales", value: fmtInt(k.guests), d: delta(k.guests, p.guests), note: `${String(k.guestsPerTable).replace(".", ",")} por mesa` },
@@ -493,7 +600,7 @@ export function MetricasSection({ ctx }: { ctx: Ctx }) {
             <div className="mt-grid">
                 <Block n="01" title={`Evolución por ${groupDays(data.byDay).grain}`} wide aside={
                     <>
-                        <Toggle value={dayMetric} options={DAY_METRICS} onChange={setDayMetric} label="Qué mostrar" />
+                        <Toggle value={dayMetric} options={data.online ? DAY_METRICS : DAY_METRICS.filter((m) => m.id !== "onlineCents")} onChange={setDayMetric} label="Qué mostrar" />
                         <button type="button" className="ad-preset" aria-pressed={showTable} onClick={() => setShowTable((v) => !v)}>{showTable ? "Ver gráfico" : "Ver tabla"}</button>
                         <button type="button" className="ad-preset" onClick={() => downloadCsv(data)}>Descargar CSV</button>
                     </>
@@ -501,15 +608,15 @@ export function MetricasSection({ ctx }: { ctx: Ctx }) {
                     {showTable ? (
                         <div className="mt-table-wrap">
                             <table className="mt-table">
-                                <thead><tr><th scope="col">Día</th><th scope="col">Mesas</th><th scope="col">Comensales</th><th scope="col">Ventas</th><th scope="col">Propinas</th></tr></thead>
+                                <thead><tr><th scope="col">Día</th><th scope="col">Mesas</th><th scope="col">Comensales</th><th scope="col">{data.online ? "Ventas sala" : "Ventas"}</th><th scope="col">Propinas</th>{data.online && <><th scope="col">Pedidos online</th><th scope="col">Ventas online</th></>}</tr></thead>
                                 <tbody>
                                     {data.byDay.map((d) => (
-                                        <tr key={d.date}><th scope="row">{fmtDay(d.date, { weekday: "short", day: "numeric", month: "short" })}</th><td>{fmtInt(d.tickets)}</td><td>{fmtInt(d.guests)}</td><td>{fmtMoney(d.netCents, cur)}</td><td>{fmtMoney(d.tipsCents, cur)}</td></tr>
+                                        <tr key={d.date}><th scope="row">{fmtDay(d.date, { weekday: "short", day: "numeric", month: "short" })}</th><td>{fmtInt(d.tickets)}</td><td>{fmtInt(d.guests)}</td><td>{fmtMoney(d.netCents, cur)}</td><td>{fmtMoney(d.tipsCents, cur)}</td>{data.online && <><td>{fmtInt(d.onlineOrders ?? 0)}</td><td>{fmtMoney(d.onlineCents ?? 0, cur)}</td></>}</tr>
                                     ))}
                                 </tbody>
                             </table>
                         </div>
-                    ) : <DayBars days={data.byDay} metric={dayMetric} currency={cur} />}
+                    ) : <DayBars days={data.byDay} metric={data.online || dayMetric !== "onlineCents" ? dayMetric : "netCents"} currency={cur} online={!!data.online} />}
                 </Block>
 
                 <Block n="02" title="Cuándo viene la gente" wide aside={<Toggle value={heatMetric} options={[{ id: "tickets", label: "Mesas" }, { id: "netCents", label: "Ventas" }] as const} onChange={setHeatMetric} label="Qué mostrar" />}>
@@ -517,7 +624,9 @@ export function MetricasSection({ ctx }: { ctx: Ctx }) {
                     <Heatmap heat={data.heat} metric={heatMetric} currency={cur} />
                 </Block>
 
-                <Block n="03" title="Formas de pago">
+                {data.online && <OnlineBlock o={data.online} cur={cur} />}
+
+                <Block n="04" title="Formas de pago">
                     <HBars label="Cobrado por forma de pago" rows={methods.map((m) => ({
                         key: m.method, value: m.amountCents, text: fmtMoney(m.amountCents, cur), color: `var(--mt-s-${m.method})`,
                         name: <><span className="mt-swatch" style={{ background: `var(--mt-s-${m.method})` }} aria-hidden="true" />{PAY_LABELS[m.method]}</>,
@@ -525,7 +634,7 @@ export function MetricasSection({ ctx }: { ctx: Ctx }) {
                     }))} />
                 </Block>
 
-                <Block n="04" title="Propinas">
+                <Block n="05" title="Propinas">
                     <p className="mt-hero">{fmtMoney(tipsTotal, cur)}</p>
                     <p className="ad-meta">{fmtPct(k.tipRate)} sobre las ventas · {fmtMoney(k.tickets ? Math.round(k.tipsCents / k.tickets) : 0, cur)} por mesa</p>
                     <HBars label="Propinas por origen" rows={[
@@ -544,7 +653,7 @@ export function MetricasSection({ ctx }: { ctx: Ctx }) {
                     }))} />
                 </Block>
 
-                <Block n="05" title="Platos más vendidos" aside={<Toggle value={itemSort} options={[{ id: "totalCents", label: "Facturación" }, { id: "qty", label: "Unidades" }] as const} onChange={setItemSort} label="Ordenar por" />}>
+                <Block n="06" title="Platos más vendidos" aside={<Toggle value={itemSort} options={[{ id: "totalCents", label: "Facturación" }, { id: "qty", label: "Unidades" }] as const} onChange={setItemSort} label="Ordenar por" />}>
                     <HBars label="Platos más vendidos" rows={items.slice(0, 12).map((i, n) => ({
                         key: `${i.kind}-${i.id}-${i.name}`, value: i[itemSort], text: fmtItem(i),
                         name: <><span className="mt-rank">{n + 1}</span>{i.name}{i.kind === "set" && <span className="mt-hbar-sub"> menú</span>}</>,
@@ -552,7 +661,7 @@ export function MetricasSection({ ctx }: { ctx: Ctx }) {
                     }))} />
                 </Block>
 
-                <Block n="06" title="Por categoría">
+                <Block n="07" title="Por categoría">
                     <HBars label="Ventas por categoría" rows={data.categories.slice(0, 12).map((c) => ({
                         key: c.name, name: c.name, value: c.totalCents, text: fmtMoney(c.totalCents, cur), sub: `${fmtInt(c.qty)} u. · ${fmtPct(pct(c.totalCents, data.categories.reduce((n, x) => n + x.totalCents, 0)))}`,
                     }))} />
@@ -567,7 +676,7 @@ export function MetricasSection({ ctx }: { ctx: Ctx }) {
                     )}
                 </Block>
 
-                <Block n="07" title="Personal" wide>
+                <Block n="08" title="Personal" wide>
                     {data.staff.length === 0 ? <p className="ad-meta">Sin datos en este período.</p> : (
                         <div className="mt-table-wrap">
                             <table className="mt-table">
@@ -589,18 +698,18 @@ export function MetricasSection({ ctx }: { ctx: Ctx }) {
                     <p className="ad-meta">Cada mesa cuenta para quien la abrió, con todas sus propinas (también las que caja cargó después).{data.staff.some((s) => !s.id) ? " “Sin dato” son mesas cerradas antes de esta versión." : ""}</p>
                 </Block>
 
-                <Block n="08" title="Tiempo en la mesa">
+                <Block n="09" title="Tiempo en la mesa">
                     <HBars label="Mesas por duración" rows={data.duration.map((d) => ({ key: d.key, name: d.label, value: d.tickets, text: `${fmtInt(d.tickets)}`, sub: fmtPct(pct(d.tickets, k.tickets)) }))} />
                 </Block>
 
-                <Block n="09" title="Tamaño de los grupos">
+                <Block n="10" title="Tamaño de los grupos">
                     <HBars label="Mesas por cantidad de comensales" rows={data.party.map((d) => ({
                         key: d.key, name: d.key === "0" ? d.label : `${d.label} ${d.label === "1" ? "persona" : "personas"}`, value: d.tickets, text: `${fmtInt(d.tickets)}`,
                         sub: d.tickets ? `ticket ${fmtMoney(Math.round(d.netCents / d.tickets), cur)}` : undefined,
                     }))} />
                 </Block>
 
-                <Block n="10" title="Descuentos, anulaciones y devoluciones">
+                <Block n="11" title={data.online ? "Descuentos, anulaciones y devoluciones en sala" : "Descuentos, anulaciones y devoluciones"}>
                     <ul className="mt-plain mt-plain--big">
                         <li><span>Descuentos del club</span><span>{fmtMoney(k.discountCents, cur)}</span></li>
                         {data.discounts.map((d) => <li key={d.kind} className="mt-plain-sub"><span>{d.kind === "coupon" ? "Con cupón" : d.kind === "points" ? "Con puntos" : "Otros"} · {fmtInt(d.count)}</span><span>{fmtMoney(d.amountCents, cur)}</span></li>)}
@@ -611,7 +720,7 @@ export function MetricasSection({ ctx }: { ctx: Ctx }) {
                     <p className="ad-meta">Sobre {fmtMoney(k.grossCents, cur)} de consumo antes de descuentos.</p>
                 </Block>
 
-                <Block n="11" title="Reservas">
+                <Block n="12" title="Reservas">
                     {data.reservations.total === 0 ? <p className="ad-meta">No hubo reservas en este período.</p> : (
                         <>
                             <p className="mt-hero">{fmtInt(data.reservations.total)}</p>
@@ -627,7 +736,7 @@ export function MetricasSection({ ctx }: { ctx: Ctx }) {
                 </Block>
 
                 {data.club && (
-                    <Block n="12" title="Club de fidelización">
+                    <Block n="13" title="Club de fidelización">
                         <p className="mt-hero">{fmtPct(pct(k.clubTickets, k.tickets))}</p>
                         <p className="ad-meta">de las mesas eran del club ({fmtInt(k.clubTickets)})</p>
                         <ul className="mt-plain mt-plain--big">
@@ -640,10 +749,10 @@ export function MetricasSection({ ctx }: { ctx: Ctx }) {
                 )}
 
                 {data.branch === "all" && data.branches.length > 1 && (
-                    <Block n="13" title="Por local" wide>
+                    <Block n="14" title="Por local" wide>
                         <HBars label="Ventas por local" rows={data.branches.map((b) => ({
                             key: b.id, name: b.name, value: b.netCents, text: fmtMoney(b.netCents, cur),
-                            sub: `${fmtInt(b.tickets)} mesas · ticket ${fmtMoney(b.tickets ? Math.round(b.netCents / b.tickets) : 0, cur)} · propinas ${fmtMoney(b.tipsCents, cur)}`,
+                            sub: `${fmtInt(b.tickets)} mesas · propinas ${fmtMoney(b.tipsCents, cur)}${b.onlineOrders ? ` · online ${fmtMoney(b.onlineCents ?? 0, cur)} (${fmtInt(b.onlineOrders)})` : ""}`,
                         }))} />
                     </Block>
                 )}

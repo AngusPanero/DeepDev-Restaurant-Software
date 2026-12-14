@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import "./online.css";
 import { UseTheme } from "../contexts/ThemeContext";
 import { UseSession } from "../contexts/SessionContext";
-import RegisterMinimal from "../register/RegisterMinimal";
+import RegisterMinimal from "../navbar/RegisterMinimal";
 import { loadStripe, type Appearance, type Stripe } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 
@@ -30,7 +30,8 @@ const TURNSTILE_SITE_KEY = String(import.meta.env.VITE_TURNSTILE_SITE_KEY || "")
 // Clave PÚBLICA de Stripe (pk_…): la secreta vive solo en el back
 const STRIPE_PK = String(import.meta.env.VITE_STRIPE_PUBLIC_KEY || "");
 let stripePromise: Promise<Stripe | null> | null = null;
-const getStripe = () => (stripePromise ??= /^pk_(test|live)_/.test(STRIPE_PK) ? loadStripe(STRIPE_PK) : Promise.resolve(null));
+// Si js.stripe.com no carga (bloqueador, CSP o red), queda en null y el formulario lo explica
+const getStripe = () => (stripePromise ??= /^pk_(test|live)_/.test(STRIPE_PK) ? loadStripe(STRIPE_PK).catch((e) => { console.error("Stripe.js no cargó:", e?.message); return null; }) : Promise.resolve(null));
 const LANGS = ["es", "en", "de", "it", "fr"];
 
 // ── Tipos de lo que devuelve el back ──────────────────────────────────────────
@@ -43,6 +44,7 @@ interface ClubSummary { name: string; points: { earnPerUnit: number; pointValueC
 interface BranchInfo {
     id: string; name: string; address: string; timezone: string; languages: string[];
     retiro: OrderingState; delivery: OrderingState; deliveryFeeCents: number; minOrderCents: number; readyMin: number;
+    deliveryZone: { radiusKm: number; allowUnverified: boolean } | null; // envío solo dentro de un radio
 }
 interface Config { restaurant: string; currency: string; stripe: boolean; club: ClubSummary | null; branches: BranchInfo[] }
 interface Option { key: string; names: I18n; priceDeltaCents: number; imageUrl: string | null }
@@ -63,7 +65,12 @@ type Club =
 interface Quote {
     problems: Problem[]; subtotalCents: number; deliveryFeeCents: number; totalCents: number; minOrderCents: number;
     ordering: OrderingState; busy: boolean; maxCents: number; club: Club | null;
+    delivery: ZoneCheck | null;
 }
+// Lo que responde el servidor sobre la zona de envío (él calcula la distancia)
+interface ZoneCheck { radiusKm: number; allowUnverified: boolean; distanceKm: number | null; verified: boolean; allowed: boolean; reason: "LOCATION_REQUIRED" | "OUT_OF_RANGE" | "LOCATION_INACCURATE" | null }
+type GeoLoc = { lat: number; lng: number; accuracy: number };
+type GeoState = { status: "idle" | "asking" | "denied" | "unavailable" | "timeout" | "unsupported" } | { status: "ok"; loc: GeoLoc };
 export interface PublicOrder {
     id: string; code: string; status: "payment" | "pending" | "accepted" | "ready" | "completed" | "rejected" | "expired" | "cancelled" | "review";
     channel: Channel; createdAt: string; currency: string;
@@ -74,6 +81,14 @@ export interface PublicOrder {
     subtotalCents: number; deliveryFeeCents: number; discountCents: number; totalCents: number; discountLabel: string | null;
     charged: boolean; released: boolean; acceptBy: string | null; readyAt: string | null;
     reason: { code: string; text: string; unavailable: { itemId: string; name: string }[] } | null;
+    // Reparto (solo envíos de restaurantes con repartidores). El PIN solo lo ve el cliente.
+    tracking?: Tracking | null;
+}
+interface Tracking {
+    status: "preparing" | "on_route" | "absent" | "pickup" | "delivered" | "failed" | "cancelled";
+    pin: string | null; pinUsed: boolean; driverName: string | null; driverKm: number | null; driverAt: string | null;
+    pickedUpAt: string | null; absentAt: string | null; deliveredAt: string | null;
+    place: "hand" | "reception" | "door" | "other" | "local" | null; receiverName: string; hasPhoto: boolean; localPhone: string;
 }
 
 // ── Carrito en este navegador ─────────────────────────────────────────────────
@@ -173,6 +188,9 @@ const ERRORS: Record<string, string> = {
     ITEM_NOT_IN_ORDER: "Para ese cupón tienes que tener el producto de regalo en el pedido.",
     DISCOUNT_ZERO: "Ese descuento no aplica a este pedido.",
     ORDER_TOO_LARGE: "El pedido supera el máximo para pagar online. Llama al restaurante.",
+    OUT_OF_RANGE: "Estás fuera de la zona de envío de este local. Puedes recogerlo en el local.",
+    LOCATION_REQUIRED: "Para el envío necesitamos comprobar tu ubicación.",
+    LOCATION_INACCURATE: "Tu ubicación es poco precisa. Activa el GPS (ubicación precisa) y vuelve a comprobarla.",
     AMOUNT_TOO_SMALL: "El importe es demasiado bajo para pagar con tarjeta.",
     STRIPE_DISABLED: "El pago online no está disponible ahora mismo.",
     STRIPE_ERROR: "El servicio de pago no respondió. No se te cobró nada; vuelve a intentarlo.",
@@ -239,6 +257,33 @@ function Captcha({ onToken, theme, resetKey }: { onToken: (t: string) => void; t
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => { const t = ts(); if (resetKey && wid.current && t) { onToken(""); t.reset(wid.current); } }, [resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
     return <div className="on-captcha"><div ref={box} />{err && <p className="on-notice" role="alert">{err}</p>}</div>;
+}
+
+// ── Ubicación para la zona de envío (sin APIs: la da el navegador) ────────────
+// Se pide solo al tocar "Comprobar mi ubicación", se guarda en memoria (no en el
+// navegador) y viaja únicamente con un pedido de envío. El servidor calcula la
+// distancia y decide; acá solo se muestra.
+function readLocation(): Promise<GeoState> {
+    if (!window.isSecureContext || !("geolocation" in navigator)) return Promise.resolve({ status: "unsupported" });
+    return new Promise((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+            (p) => resolve({ status: "ok", loc: { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.min(100000, Math.max(0, Math.round(p.coords.accuracy || 0))) } }),
+            (e) => resolve({ status: e.code === 1 ? "denied" : e.code === 3 ? "timeout" : "unavailable" }),
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 120000 },
+        );
+    });
+}
+const km = (n: number) => `${n.toLocaleString("es-ES", { maximumFractionDigits: 1 })} km`;
+function zoneText(z: ZoneCheck | null, geo: GeoState): { ok: boolean; text: string } | null {
+    if (geo.status === "asking") return { ok: false, text: "Comprobando tu ubicación…" };
+    if (geo.status === "denied") return { ok: false, text: "No diste permiso de ubicación. Puedes activarlo en los ajustes del navegador (el candado junto a la dirección) y volver a comprobar." };
+    if (geo.status === "unsupported") return { ok: false, text: "Este navegador no permite comprobar la ubicación (o la página no es segura)." };
+    if (geo.status === "timeout" || geo.status === "unavailable") return { ok: false, text: "No pudimos obtener tu ubicación. Activa la ubicación del móvil y vuelve a intentarlo." };
+    if (!z) return null;
+    if (z.reason === "OUT_OF_RANGE") return { ok: false, text: `Estás a ${km(z.distanceKm ?? 0)} y el envío llega hasta ${km(z.radiusKm)}. Puedes recogerlo en el local.` };
+    if (z.reason === "LOCATION_INACCURATE") return { ok: false, text: "Tu ubicación es poco precisa (sin GPS). Activa la ubicación precisa y vuelve a comprobar." };
+    if (z.reason === "LOCATION_REQUIRED") return { ok: false, text: `El envío llega hasta ${km(z.radiusKm)} del local. Comprueba tu ubicación para poder pedirlo.` };
+    return { ok: true, text: `Estás a ${km(z.distanceKm ?? 0)}: llegamos (envío hasta ${km(z.radiusKm)}).` };
 }
 
 // ── Piezas chicas ─────────────────────────────────────────────────────────────
@@ -456,6 +501,11 @@ export default function Online() {
     const [repeatNote] = useState(() => { try { const v = sessionStorage.getItem("dd_online_repeat_note"); sessionStorage.removeItem("dd_online_repeat_note"); return v ? v.slice(0, 300) : null; } catch { return null; } });
 
     const setCart = useCallback((f: (c: StoredCart) => StoredCart) => setCartState((c) => { const n = f(c); saveCart(n); return n; }), []);
+    // Zona de envío: ubicación del móvil (en memoria) y la respuesta del servidor
+    const [geo, setGeo] = useState<GeoState>({ status: "idle" });
+    const [zone, setZone] = useState<ZoneCheck | null>(null);
+    const [geoAsk, setGeoAsk] = useState(false);
+    const locate = useCallback(async () => { setGeo({ status: "asking" }); setGeo(await readLocation()); }, []);
 
     // Config (locales y horarios), y se refresca cada minuto (abre / cierra / pausa)
     const loadConfig = useCallback(async () => {
@@ -472,6 +522,16 @@ export default function Online() {
     }, [config]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const branch = config?.branches.find((b) => b.id === cart.branchId) ?? null;
+    const zoneCfg = cart.channel === "delivery" ? branch?.deliveryZone ?? null : null;
+    const location = zoneCfg && geo.status === "ok" ? geo.loc : undefined;
+    // El servidor dice si llegamos (cada vez que cambia el local o la ubicación)
+    useEffect(() => {
+        if (!zoneCfg || !branch) { setZone(null); return; }
+        let alive = true;
+        api<{ delivery: ZoneCheck | null }>("POST", "/online/zone", { branchId: branch.id, ...(location ? { location } : {}) })
+            .then((r) => alive && setZone(r.delivery)).catch(() => alive && setZone(null));
+        return () => { alive = false; };
+    }, [branch?.id, !!zoneCfg, location?.lat, location?.lng, location?.accuracy]); // eslint-disable-line react-hooks/exhaustive-deps
     const langs = branch?.languages?.length ? branch.languages : ["es"];
     const currency = menu?.currency ?? config?.currency ?? "EUR";
 
@@ -485,12 +545,12 @@ export default function Online() {
 
     // Presupuesto del servidor (con el carrito abierto): precios, problemas, mínimo y club
     const payload = useMemo(() => cart.lines.map(({ itemId, qty, note, options, set }) => ({ itemId, qty, note, options, ...(set ? { set } : {}) })), [cart.lines]);
-    const quoteKey = JSON.stringify([cart.branchId, cart.channel, payload, !!user]);
+    const quoteKey = JSON.stringify([cart.branchId, cart.channel, payload, !!user, location ?? null]);
     useEffect(() => {
         if (stage === "menu" || !branch || !payload.length) { if (!payload.length) setQuote(null); return; }
         let alive = true;
         const t = window.setTimeout(() => {
-            api<Quote>("POST", "/online/quote", { branchId: branch.id, channel: cart.channel, cart: payload })
+            api<Quote>("POST", "/online/quote", { branchId: branch.id, channel: cart.channel, cart: payload, ...(location ? { location } : {}) })
                 .then((q) => { if (alive) { setQuote(q); setQuoteErr(null); } })
                 .catch((e) => alive && setQuoteErr(errText(e)));
         }, 250);
@@ -579,7 +639,7 @@ export default function Online() {
                                 const s = branch[ch];
                                 if (s.open === false && s.reason === "disabled") return null;
                                 return (
-                                    <button key={ch} type="button" role="radio" aria-checked={cart.channel === ch} className={`on-row ${cart.channel === ch ? "on-row--on" : ""}`} onClick={() => setCart((c) => ({ ...c, channel: ch }))}>
+                                    <button key={ch} type="button" role="radio" aria-checked={cart.channel === ch} className={`on-row ${cart.channel === ch ? "on-row--on" : ""}`} onClick={() => { setCart((c) => ({ ...c, channel: ch })); if (ch === "delivery" && branch.deliveryZone && geo.status !== "ok") setGeoAsk(true); }}>
                                         <span className="on-row-name">{ch === "retiro" ? "Recoger en el local" : "Envío a domicilio"}</span>
                                         <span className="on-row-sub">{ch === "retiro" ? `Listo en unos ${branch.readyMin} min` : branch.deliveryFeeCents ? `Envío ${money(branch.deliveryFeeCents, currency)}` : "Envío sin coste"}{branch.minOrderCents ? ` · mínimo ${money(branch.minOrderCents, currency)}` : ""}</span>
                                         <span className={`on-row-st ${s.open ? "on-accent" : ""}`}>{stateText(s)}</span>
@@ -588,6 +648,23 @@ export default function Online() {
                             })}
                         </div>
                         {st && !st.open && <p className="on-meta">Puedes armar tu pedido ahora y pagarlo cuando abra.</p>}
+                        {zoneCfg && (() => {
+                            const zt = zoneText(zone, geo);
+                            return (
+                                <div className="on-zone" role="status" aria-live="polite">
+                                    {zt && <p className={zt.ok ? "on-ok" : "on-notice on-notice--soft"}>{zt.text}</p>}
+                                    {zone?.allowUnverified && !zone.verified && zone.reason !== "OUT_OF_RANGE" && (
+                                        <p className="on-meta">Si no estás en la dirección de entrega, puedes pedir igual: el restaurante revisa la dirección antes de aceptar (y no se cobra si no llega).</p>
+                                    )}
+                                    <div className="on-row-acts">
+                                        <Line onClick={locate} disabled={geo.status === "asking"}>{geo.status === "ok" ? "Volver a comprobar" : "Comprobar mi ubicación"}</Line>
+                                        {zone?.reason === "OUT_OF_RANGE" && <Line main onClick={() => setCart((c) => ({ ...c, channel: "retiro" }))}>Recoger en el local</Line>}
+                                        {/* El dueño permite pedir sin ubicación: quien no está en la dirección de entrega la descarta y la caja revisa */}
+                                        {zone?.allowUnverified && geo.status === "ok" && !zone.verified && <Line onClick={() => setGeo({ status: "idle" })}>No estoy en la dirección de entrega</Line>}
+                                    </div>
+                                </div>
+                            );
+                        })()}
                     </section>
 
                     {/* ── Carta ── */}
@@ -657,15 +734,29 @@ export default function Online() {
             )}
             <p className="on-toast" role="status" aria-live="polite" style={{ "--on": added ? 1 : 0 } as CSSProperties}>{added ?? ""}</p>
 
+            {geoAsk && zoneCfg && (
+                <Sheet title="¿Llegamos hasta ti?" onClose={() => setGeoAsk(false)} foot={
+                    <div className="on-row-acts">
+                        <Line onClick={() => setGeoAsk(false)}>Ahora no</Line>
+                        <Line main disabled={geo.status === "asking"} onClick={async () => { await locate(); }}>{geo.status === "asking" ? "Comprobando…" : "Usar mi ubicación"}</Line>
+                    </div>
+                }>
+                    <p className="on-text">{branch?.name} hace envíos hasta <b>{km(zoneCfg.radiusKm)}</b> del local. Para comprobarlo, tu navegador te va a pedir permiso para usar tu ubicación.</p>
+                    <p className="on-meta">Hazlo desde la dirección donde quieres recibir el pedido. Usamos la ubicación solo para calcular la distancia de este pedido; no se comparte con nadie más que con el restaurante.</p>
+                    {(() => { const zt = zoneText(zone, geo); return zt && geo.status !== "idle" ? <p className={zt.ok ? "on-ok" : "on-notice on-notice--soft"} role="status">{zt.text}</p> : null; })()}
+                    {geo.status === "ok" && zone?.allowed && <Line main onClick={() => setGeoAsk(false)}>Seguir con mi pedido</Line>}
+                    {zone?.reason === "OUT_OF_RANGE" && <Line onClick={() => { setCart((c) => ({ ...c, channel: "retiro" })); setGeoAsk(false); }}>Cambiar a recoger en el local</Line>}
+                </Sheet>
+            )}
             {item && <ItemSheet item={item} langs={langs} currency={currency} onAdd={(l) => addLines([l])} onClose={() => setItem(null)} />}
             {set && <SetSheet set={set} items={itemsById} langs={langs} currency={currency} onAdd={addLines} onClose={() => setSet(null)} />}
 
             {stage === "cart" && branch && (
-                <CartSheet cart={cart} branch={branch} currency={currency} quote={quote} quoteErr={quoteErr} onQty={changeQty} onRemove={removeLine} onRemoveIndexes={removeIndexes}
+                <CartSheet cart={cart} branch={branch} currency={currency} quote={quote} quoteErr={quoteErr} onLocate={() => { setStage("menu"); setGeoAsk(true); }} onQty={changeQty} onRemove={removeLine} onRemoveIndexes={removeIndexes}
                     onClose={() => setStage("menu")} onNext={() => setStage("checkout")} />
             )}
             {stage === "checkout" && branch && (
-                <CheckoutSheet cart={cart} setCart={setCart} branch={branch} currency={currency} quote={quote} payload={payload} user={user} theme={theme} config={config}
+                <CheckoutSheet cart={cart} setCart={setCart} branch={branch} currency={currency} quote={quote} payload={payload} user={user} theme={theme} config={config} location={location}
                     onBack={() => setStage("cart")} onClose={() => setStage("menu")} onProblems={() => setStage("cart")} onReloadConfig={loadConfig} />
             )}
         </main>
@@ -675,8 +766,8 @@ export default function Online() {
 // ═════════════════════════════════════════════════════════════════════════════
 //  Carrito
 // ═════════════════════════════════════════════════════════════════════════════
-function CartSheet({ cart, branch, currency, quote, quoteErr, onQty, onRemove, onRemoveIndexes, onClose, onNext }: {
-    cart: StoredCart; branch: BranchInfo; currency: string; quote: Quote | null; quoteErr: string | null;
+function CartSheet({ cart, branch, currency, quote, quoteErr, onLocate, onQty, onRemove, onRemoveIndexes, onClose, onNext }: {
+    cart: StoredCart; branch: BranchInfo; currency: string; quote: Quote | null; quoteErr: string | null; onLocate: () => void;
     onQty: (uid: string, n: number) => void; onRemove: (l: StoredLine) => void; onRemoveIndexes: (i: number[]) => void; onClose: () => void; onNext: () => void;
 }) {
     const probs = new Map<number, Problem>();
@@ -685,7 +776,8 @@ function CartSheet({ cart, branch, currency, quote, quoteErr, onQty, onRemove, o
     const st = branch[cart.channel];
     const belowMin = !!quote && quote.subtotalCents + quote.deliveryFeeCents < quote.minOrderCents;
     const tooBig = !!quote && quote.totalCents > quote.maxCents;
-    const canGo = !!quote && !quote.problems.length && !belowMin && !tooBig && quote.ordering.open && !quote.busy && cart.lines.length > 0;
+    const zoneBlocked = !!quote?.delivery && !quote.delivery.allowed;
+    const canGo = !!quote && !quote.problems.length && !belowMin && !tooBig && quote.ordering.open && !quote.busy && !zoneBlocked && cart.lines.length > 0;
     // Por qué no se puede seguir (siempre a la vista, nunca un botón apagado sin explicación)
     const blocker = canGo ? null
         : !cart.lines.length ? "Agrega algo de la carta para continuar."
@@ -695,6 +787,7 @@ function CartSheet({ cart, branch, currency, quote, quoteErr, onQty, onRemove, o
         : quote.busy ? "La cocina está completa en este momento. Prueba en unos minutos."
         : belowMin ? `El pedido mínimo es ${money(quote.minOrderCents, currency)}: te faltan ${money(quote.minOrderCents - quote.subtotalCents - quote.deliveryFeeCents, currency)}.`
         : tooBig ? `El máximo para pagar online es ${money(quote.maxCents, currency)}.`
+        : zoneBlocked ? (zoneText(quote.delivery, { status: "idle" })?.text ?? "Comprueba tu ubicación para el envío.")
         : null;
     return (
         <Sheet title="Tu pedido" onClose={onClose} foot={
@@ -706,6 +799,8 @@ function CartSheet({ cart, branch, currency, quote, quoteErr, onQty, onRemove, o
                 </dl>
 
                 {blocker && <p className="on-meta" role="status">{blocker}</p>}
+                {zoneBlocked && quote?.delivery?.reason !== "OUT_OF_RANGE" && <Line onClick={onLocate}>Comprobar mi ubicación</Line>}
+                {quote?.delivery?.verified && <p className="on-meta">Envío: estás a {km(quote.delivery.distanceKm ?? 0)} del local.</p>}
                 <Line main disabled={!canGo} onClick={onNext}>Continuar al pago</Line>
             </div>
         }>
@@ -800,23 +895,36 @@ function stripeAppearance(light: boolean): Appearance {
 
 type CheckoutProps = {
     cart: StoredCart; setCart: (f: (c: StoredCart) => StoredCart) => void; branch: BranchInfo; currency: string; quote: Quote | null;
-    payload: unknown[]; user: unknown; theme: string; config: Config; onBack: () => void; onClose: () => void; onProblems: () => void; onReloadConfig: () => void;
+    payload: unknown[]; user: unknown; theme: string; config: Config; location: GeoLoc | undefined; onBack: () => void; onClose: () => void; onProblems: () => void; onReloadConfig: () => void;
 };
 function CheckoutSheet(props: CheckoutProps) {
     // El importe acá solo sirve para que Stripe muestre los métodos posibles:
     // lo que se cobra es el PaymentIntent que crea el back con SU total.
     const options = useMemo(() => ({
         mode: "payment" as const, currency: props.currency.toLowerCase(), amount: Math.max(50, props.quote?.totalCents ?? 50),
-        captureMethod: "manual" as const, locale: "es" as const, appearance: stripeAppearance(props.theme === "light"),
+        captureMethod: "manual" as const, locale: "es" as const,
+        // Sin excludedPaymentMethodTypes: con esa opción Stripe no llega a armar el formulario en esta cuenta.
+        // Link se apaga en el Dashboard (Payment methods → Link) y con wallets.link "never" en el PaymentElement.
+        appearance: stripeAppearance(props.theme === "light"),
         fonts: [{ cssSrc: "https://fonts.googleapis.com/css2?family=Geist:wght@400;500&display=swap" }],
     }), [props.currency, props.theme]); // eslint-disable-line react-hooks/exhaustive-deps
-    return <Elements stripe={getStripe()} options={options}><CheckoutInner {...props} /></Elements>;
+    // Sin clave pública en el build (VITE_STRIPE_PUBLIC_KEY) o sin Stripe.js, Elements no dibuja nada:
+    // se avisa en vez de quedar "cargando" para siempre
+    const [stripeIssue, setStripeIssue] = useState<"" | "key" | "blocked">(/^pk_(test|live)_/.test(STRIPE_PK) ? "" : "key");
+    useEffect(() => {
+        if (stripeIssue === "key") { console.error("Falta VITE_STRIPE_PUBLIC_KEY (pk_test_… o pk_live_…) en el build del front"); return; }
+        getStripe().then((s) => { if (!s) setStripeIssue("blocked"); });
+    }, [stripeIssue]);
+    return <Elements stripe={getStripe()} options={options}><CheckoutInner {...props} stripeIssue={stripeIssue} /></Elements>;
 }
 
-function CheckoutInner({ cart, setCart, branch, currency, quote, payload, user, theme, config, onBack, onClose, onProblems, onReloadConfig }: CheckoutProps) {
+function CheckoutInner({ cart, setCart, branch, currency, quote, payload, user, theme, config, location, onBack, onClose, onProblems, onReloadConfig, stripeIssue }: CheckoutProps & { stripeIssue: "" | "key" | "blocked" }) {
     const stripe = useStripe();
     const elements = useElements();
     const [payReady, setPayReady] = useState(false);
+    // Si a los 15 s Stripe no dibujó el formulario, se explica por qué puede ser
+    const [slowPay, setSlowPay] = useState(false);
+    useEffect(() => { if (payReady) return; const t = window.setTimeout(() => setSlowPay(true), 15000); return () => window.clearTimeout(t); }, [payReady]);
     const [payComplete, setPayComplete] = useState(false);
     const [c, setC] = useState<Contact>(() => { const x = loadContact(); const em = (user as { email?: string } | null)?.email; return em && !x.email ? { ...x, email: em } : x; });
     const [remember, setRemember] = useState(true);
@@ -864,6 +972,7 @@ function CheckoutInner({ cart, setCart, branch, currency, quote, payload, user, 
         try {
             r = await api<{ orderId: string; token: string; clientSecret: string | null }>("POST", "/online/checkout", {
                 clientOpId: opId.current, branchId: branch.id, channel: cart.channel, cart: payload,
+                ...(cart.channel === "delivery" && location ? { location } : {}),
                 customer: { name: c.name.trim(), email: c.email.trim(), phone: c.phone.trim() },
                 ...(cart.channel === "delivery" ? { delivery: { street: c.street.trim(), floor: c.floor.trim(), city: c.city.trim(), postalCode: c.postalCode.trim(), notes: c.deliveryNotes.trim() } } : {}),
                 notes: notes.trim(),
@@ -913,23 +1022,7 @@ function CheckoutInner({ cart, setCart, branch, currency, quote, payload, user, 
 
     return (
         <>
-        <Sheet title="Datos y pago" onClose={onClose} wide foot={
-            <div className="on-foot">
-                <dl className="on-sum">
-                    <div><dt>Productos</dt><dd>{quote ? money(quote.subtotalCents, currency) : "…"}</dd></div>
-                    {cart.channel === "delivery" && quote && <div><dt>Envío</dt><dd>{quote.deliveryFeeCents ? money(quote.deliveryFeeCents, currency) : "Sin coste"}</dd></div>}
-                    {discountCents > 0 && <div><dt>Descuento del club</dt><dd>−{money(Math.min(discountCents, quote?.subtotalCents ?? 0), currency)}</dd></div>}
-                    <div className="on-sum-total"><dt>Total</dt><dd>{quote ? money(total, currency) : "…"}</dd></div>
-                </dl>
-                <p className="on-hold"><span className="on-accent">No se te cobra ahora.</span> Tu banco reserva el importe y se cobra solo cuando {branch.name} confirma el pedido. Si lo rechaza o no responde, la reserva se libera.</p>
-                <div className="on-row-acts">
-                    <Line onClick={onBack} disabled={busy}>Volver</Line>
-                    <Line main onClick={pay} disabled={busy || !quote || !config.stripe || !payReady}>{busy ? "Procesando el pago…" : `Pagar ${quote ? money(total, currency) : ""}`}</Line>
-                </div>
-                {(!config.stripe || !STRIPE_PK) && <p className="on-notice">El pago online no está disponible ahora mismo.</p>}
-            </div>
-        }>
-            {error && <p className="on-notice" role="alert">{error}</p>}
+        <Sheet title="Datos y pago" onClose={onClose} wide>
 
             {/* ── Club ── */}
             {club?.status === "guest" && summary && (
@@ -991,11 +1084,17 @@ function CheckoutInner({ cart, setCart, branch, currency, quote, payload, user, 
             {/* ── Pago (Stripe dibuja solo los campos; el resto es nuestro) ── */}
             <section className="on-pay" aria-labelledby="on-pay-t">
                 <h3 id="on-pay-t" className="on-label"><span className="on-accent">Pago</span> · tarjeta, Apple Pay o Google Pay</h3>
-                {!payReady && <p className="on-meta">Cargando el formulario de pago…</p>}
+                {!payReady && !stripeIssue && !slowPay && <p className="on-meta">Cargando el formulario de pago…</p>}
+                {!payReady && (stripeIssue || slowPay) && (
+                    <p className="on-notice" role="alert">
+                        {stripeIssue === "key" ? "El pago con tarjeta no está configurado en esta web. Avisa al restaurante."
+                            : "No se pudo cargar el formulario de pago. Si tienes un bloqueador de anuncios o de rastreo, desactívalo para esta página y recarga."}
+                    </p>
+                )}
                 <PaymentElement
-                    options={{ layout: { type: "tabs" }, fields: { billingDetails: { name: "never", email: "never", phone: "never" } }, wallets: { applePay: "auto", googlePay: "auto" } }}
+                    options={{ layout: { type: "tabs" }, fields: { billingDetails: { name: "never", email: "never", phone: "never" } }, wallets: { applePay: "auto", googlePay: "auto", link: "never" } }}
                     onReady={() => setPayReady(true)} onChange={(e) => setPayComplete(e.complete)}
-                    onLoadError={() => setError("No se pudo cargar el formulario de pago. Recarga la página.")} />
+                    onLoadError={(e) => { console.error("Stripe Payment Element 🔴", e.error?.type, e.error?.code, e.error?.message); setError("No se pudo cargar el formulario de pago. Recarga la página."); }} />
                 {tried && !payComplete && payReady && <p className="on-meta on-danger">Completa los datos de la tarjeta.</p>}
             </section>
             <label className="on-check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /><span>Recordar mis datos en este navegador</span></label>
@@ -1004,6 +1103,22 @@ function CheckoutInner({ cart, setCart, branch, currency, quote, payload, user, 
                 <span>Acepto los <a href="/policy-terms" target="_blank" rel="noopener noreferrer">términos</a> y la <a href="/policy-privacy" target="_blank" rel="noopener noreferrer">política de privacidad</a>. Mis datos se usan solo para este pedido.</span>
             </label>
             <Captcha onToken={setToken} theme={theme} resetKey={resetKey} />
+            <div className="on-foot on-foot--end">
+                {/* El detalle va al final del scroll (no fijo): deja ver el formulario */}
+                {error && <p className="on-notice" role="alert">{error}</p>}
+                <dl className="on-sum">
+                    <div><dt>Productos</dt><dd>{quote ? money(quote.subtotalCents, currency) : "…"}</dd></div>
+                    {cart.channel === "delivery" && quote && <div><dt>Envío</dt><dd>{quote.deliveryFeeCents ? money(quote.deliveryFeeCents, currency) : "Sin coste"}</dd></div>}
+                    {discountCents > 0 && <div><dt>Descuento del club</dt><dd>−{money(Math.min(discountCents, quote?.subtotalCents ?? 0), currency)}</dd></div>}
+                    <div className="on-sum-total"><dt>Total</dt><dd>{quote ? money(total, currency) : "…"}</dd></div>
+                </dl>
+                <p className="on-hold"><span className="on-accent">No se te cobra ahora.</span> Tu banco reserva el importe y se cobra solo cuando {branch.name} confirma el pedido. Si lo rechaza o no responde, la reserva se libera.</p>
+                <div className="on-row-acts">
+                    <Line onClick={onBack} disabled={busy}>Volver</Line>
+                    <Line main onClick={pay} disabled={busy || !quote || !config.stripe || !payReady}>{busy ? "Procesando el pago…" : `Pagar ${quote ? money(total, currency) : ""}`}</Line>
+                </div>
+                {(!config.stripe || !STRIPE_PK) && <p className="on-notice">El pago online no está disponible ahora mismo.</p>}
+            </div>
         </Sheet>
         {/* Registro (el mismo de la web): fuera de la hoja para que ocupe la pantalla */}
         {register && <Layer><div className="on-register"><RegisterMinimal openLogin={() => { setRegister(false); setRegistered(true); }} closeRegister={() => setRegister(false)} /></div></Layer>}
@@ -1054,14 +1169,16 @@ export function OnlineStatus() {
     useEffect(() => { load(); }, [load]);
     // Se actualiza solo mientras espera (con la pestaña visible); el botón actualiza al instante
     const waiting = order && ["payment", "pending", "accepted", "ready"].includes(order.status);
+    const riding = order?.tracking?.status === "on_route";
     useEffect(() => {
         if (!waiting) return;
-        const every = order?.status === "pending" || order?.status === "payment" ? 12_000 : 30_000;
+        // En reparto se actualiza más seguido (distancia del repartidor)
+        const every = order?.status === "pending" || order?.status === "payment" || riding ? 12_000 : 30_000;
         const tick = window.setInterval(() => { if (document.visibilityState === "visible") load(); }, every);
         const vis = () => { if (document.visibilityState === "visible") load(); };
         document.addEventListener("visibilitychange", vis);
         return () => { window.clearInterval(tick); document.removeEventListener("visibilitychange", vis); };
-    }, [waiting, order?.status, load]);
+    }, [waiting, order?.status, riding, load]);
     useEffect(() => { if (order?.status !== "pending") return; const x = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(x); }, [order?.status]);
 
     const reorder = useCallback((x: PublicOrder) => {
@@ -1080,7 +1197,7 @@ export function OnlineStatus() {
         <main className={`on-root on-root--status theme-${theme}`}>
             <header className="on-head">
                 <p className="on-kicker"><span>{order ? `#${order.code}` : "—"}</span> / Estado del pedido</p>
-                <h1 className="on-title" aria-live="polite">{order ? STATUS_TITLE[order.status] : error ? "No disponible" : "Cargando…"}</h1>
+                <h1 className="on-title" aria-live="polite">{order ? (order.tracking && TRACK_TITLE[order.tracking.status]) || STATUS_TITLE[order.status] : error ? "No disponible" : "Cargando…"}</h1>
                 {order?.branch && <p className="on-meta">{order.branch.name}{order.branch.address ? ` · ${order.branch.address}` : ""} · {order.channel === "retiro" ? "Recoger en el local" : "Envío a domicilio"}</p>}
             </header>
             {error && <p className="on-notice" role="alert">{error}</p>}
@@ -1088,7 +1205,7 @@ export function OnlineStatus() {
             {order && (
                 <>
                     {/* Línea de progreso: pagado → confirmado → listo → entregado */}
-                    {!closed && (
+                    {!closed && order.tracking?.status !== "failed" && (
                         <ol className="on-progress" aria-label="Progreso">
                             {(["payment", "pending", "accepted", "ready", "completed"] as const).map((s, i, all) => {
                                 const at = all.indexOf(order.status as (typeof all)[number]);
@@ -1115,8 +1232,8 @@ export function OnlineStatus() {
                             <>
                                 <p className="on-text">
                                     {order.status === "accepted" && <>El restaurante confirmó tu pedido y se cobraron <b>{money(order.totalCents, order.currency)}</b>. {order.readyAt && <>Estará {order.channel === "delivery" ? "saliendo" : "listo"} sobre las <b>{timeOf(order.readyAt)}</b>.</>}</>}
-                                    {order.status === "ready" && (order.channel === "delivery" ? <>Tu pedido salió hacia tu dirección.</> : <>Ya puedes pasar a recogerlo{order.branch?.address ? <> en <b>{order.branch.address}</b></> : null}. Di tu nombre o el número <b>#{order.code}</b>.</>)}
-                                    {order.status === "completed" && <>¡Que lo disfrutes! Gracias por tu pedido.</>}
+                                    {order.status === "ready" && (order.channel === "delivery" ? (order.tracking ? null : <>Tu pedido salió hacia tu dirección.</>) : <>Ya puedes pasar a recogerlo{order.branch?.address ? <> en <b>{order.branch.address}</b></> : null}. Di tu nombre o el número <b>#{order.code}</b>.</>)}
+                                    {order.status === "completed" && order.tracking?.status !== "failed" && <>¡Que lo disfrutes! Gracias por tu pedido.</>}
                                 </p>
                             </>
                         )}
@@ -1140,6 +1257,8 @@ export function OnlineStatus() {
                             </>
                         )}
                     </section>
+
+                    {order.tracking && <TrackingBlock order={order} tr={order.tracking} token={t} />}
 
                     <section className="on-block" aria-label="Detalle">
                         <h2 className="on-label">Detalle</h2>
@@ -1180,5 +1299,61 @@ export function OnlineStatus() {
                 <p className="on-meta">Puedes cerrar esta pestaña: te avisamos de cada cambio por email (revisa también la carpeta de spam o promociones). El link del email te trae de vuelta a esta página.</p>
             </footer>
         </main>
+    );
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  Reparto: PIN de entrega, repartidor, "no había nadie" y foto de la entrega
+// ═════════════════════════════════════════════════════════════════════════════
+const TRACK_TITLE: Partial<Record<Tracking["status"], string>> = {
+    on_route: "Va en camino", absent: "Pasamos y no había nadie", pickup: "Pásalo a buscar", failed: "No se pudo entregar", delivered: "Entregado",
+};
+const PLACE_TEXT: Record<string, string> = { hand: "en mano", reception: "en recepción o portería", door: "en la puerta", other: "a otra persona", local: "en el local" };
+function TrackingBlock({ order, tr, token }: { order: PublicOrder; tr: Tracking; token: string }) {
+    const [photo, setPhoto] = useState<string | null>(null);
+    const [photoErr, setPhotoErr] = useState<string | null>(null);
+    const tel = tr.localPhone ? tr.localPhone.replace(/[^\d+]/g, "") : "";
+    const showPhoto = async () => {
+        try {
+            const r = await api<{ dataUrl: string }>("POST", `/online/orders/${order.id}/delivery-photo`, { token });
+            if (/^data:image\/(jpeg|png|webp);base64,/.test(r.dataUrl)) setPhoto(r.dataUrl);
+        } catch (e) { setPhotoErr(e instanceof ApiError && e.status === 404 ? "La foto ya no está disponible (se guarda 15 días)." : errText(e)); }
+    };
+    return (
+        <section className="on-block on-track" aria-label="Entrega">
+            {tr.pin && (
+                <div className="on-pin">
+                    <p className="on-label">Tu PIN de entrega</p>
+                    <p className="on-big on-pin-n" aria-label={`PIN ${tr.pin.split("").join(" ")}`}>{tr.pin}</p>
+                    <p className="on-meta">{tr.status === "pickup" ? "Dilo en el mostrador para retirar tu pedido." : "Díselo al repartidor cuando tengas el pedido en la mano (o por teléfono si lo deja en recepción o en la puerta). No lo compartas por mensaje."}</p>
+                </div>
+            )}
+            {tr.status === "preparing" && <p className="on-text">Cuando el repartidor salga del local, lo vas a ver acá.</p>}
+            {tr.status === "on_route" && (
+                <p className="on-text">
+                    {tr.driverName ? <><b>{tr.driverName}</b> va con tu pedido</> : "El repartidor va con tu pedido"}{tr.pickedUpAt ? <> desde las {timeOf(tr.pickedUpAt)}</> : null}.
+                    {tr.driverKm !== null && <> Está a <b>{tr.driverKm.toLocaleString("es-ES", { maximumFractionDigits: 1 })} km</b> en línea recta.</>}
+                    {" "}Ten el teléfono a mano por si te llama.
+                </p>
+            )}
+            {tr.status === "absent" && (
+                <>
+                    <p className="on-text">El repartidor pasó por tu dirección{tr.absentAt ? <> a las <b>{timeOf(tr.absentAt)}</b></> : null} y no había nadie. Queda registrado y te lo enviamos por email.</p>
+                    <p className="on-text">{tel ? <>Llama al local al <a className="on-accent" href={`tel:${tel}`}>{tr.localPhone}</a> para coordinar un nuevo intento o pasar a buscarlo con tu PIN.</> : "El local se va a comunicar contigo para coordinar un nuevo intento o que lo pases a buscar con tu PIN."}</p>
+                </>
+            )}
+            {tr.status === "pickup" && (
+                <p className="on-text">Tu pedido te espera en <b>{order.branch?.name}</b>{order.branch?.address ? <> ({order.branch.address})</> : null}.{tel ? <> Teléfono: <a className="on-accent" href={`tel:${tel}`}>{tr.localPhone}</a>.</> : null}</p>
+            )}
+            {tr.status === "failed" && <p className="on-text">No pudimos entregarte el pedido.{tel ? <> Para cualquier consulta, llama al local al <a className="on-accent" href={`tel:${tel}`}>{tr.localPhone}</a>.</> : null}</p>}
+            {tr.status === "delivered" && (
+                <>
+                    <p className="on-text">Lo entregamos {PLACE_TEXT[tr.place ?? ""] ?? ""}{tr.place === "other" && tr.receiverName ? <> ({tr.receiverName})</> : null}{tr.deliveredAt ? <> a las <b>{timeOf(tr.deliveredAt)}</b></> : null}.</p>
+                    {tr.hasPhoto && !photo && <div className="on-row-acts"><Line onClick={showPhoto}>Ver la foto de la entrega</Line></div>}
+                    {photo && <img className="on-track-photo" src={photo} alt="Foto del pedido entregado" />}
+                    {photoErr && <p className="on-meta">{photoErr}</p>}
+                </>
+            )}
+        </section>
     );
 }

@@ -243,7 +243,7 @@ export function PaymentsList({ keys, payments, currency, canRefund, onChanged, o
                     <li key={p.id} className={`lc-paylist-row lc-paylist-row--${p.status}`}>
                         <div className="lc-paylist-main">
                             <p className="lc-paylist-title">
-                                {showTable && <span className="lc-paylist-table">Mesa {p.tableLabel} · </span>}
+                                {showTable && <span className="lc-paylist-table">{p.tableKey === "online" ? p.tableLabel : `Mesa ${p.tableLabel}`} · </span>}
                                 {PAY_LABELS[p.method]} · {hhmm(p.at)} · {p.by}
                                 {p.reference && <span className="lc-meta"> · op. {p.reference}</span>}
                             </p>
@@ -265,7 +265,7 @@ export function PaymentsList({ keys, payments, currency, canRefund, onChanged, o
                             <span className="lc-paylist-amount">{money(p.amountCents, currency)}{p.tipCents ? <span className="lc-meta"> + {money(p.tipCents, currency)}</span> : null}</span>
                             <div className="lc-paylist-acts">
                                 {p.status === "pending" && p.qr && <button type="button" className="lc-tp-act" onClick={() => setQr(p)}>Ver QR</button>}
-                                {onDetail && p.closed && <button type="button" className="lc-tp-act" onClick={() => onDetail(p)}>Ver mesa</button>}
+                                {onDetail && p.closed && <button type="button" className="lc-tp-act" onClick={() => onDetail(p)}>{p.tableKey === "online" ? "Ver pedido" : "Ver mesa"}</button>}
                                 {canRefund && p.refundableCents > 0 && (
                                     <>
                                         <button type="button" className="lc-tp-act" onClick={() => setRefund({ p, voidAll: false })}>Devolver</button>

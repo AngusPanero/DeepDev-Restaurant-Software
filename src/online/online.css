@@ -39,6 +39,9 @@
 .on-notice { margin: 0; padding-left: 12px; border-left: 2px solid var(--on-danger); font: 500 14px/1.45 var(--on-font); color: var(--on-danger); }
 .on-ok { margin: 0; padding-left: 12px; border-left: 2px solid var(--on-ok); font: 400 15px/1.5 var(--on-font); max-width: 62ch; }
 .on-head { display: grid; gap: 12px; padding-bottom: 28px; }
+/* Aviso suave (en acento, no en rojo) y bloque de zona de envío */
+.on-notice--soft { border-left-color: var(--on-accent); color: rgba(var(--on-fg-rgb), 0.86); font-weight: 400; }
+.on-zone { display: grid; gap: 8px; max-width: 62ch; }
 .on-block { display: grid; gap: 14px; padding: 28px 0; border-top: 1px solid var(--on-line); }
 
 /* ── Botón tipo línea ── */
@@ -212,6 +215,7 @@
 .on-cart-side { display: grid; justify-items: end; gap: 2px; }
 .on-cart-price { font: 500 15px/1 var(--on-font); font-variant-numeric: tabular-nums; }
 .on-foot { display: grid; gap: 10px; }
+.on-foot--end { padding-top: 18px; margin-top: 4px; border-top: 1px solid var(--on-line); }
 .on-sum { margin: 0; display: grid; }
 .on-sum > div { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 5px 0; }
 .on-sum dt { font: 400 14px/1.3 var(--on-font); color: rgba(var(--on-fg-rgb), 0.68); }
@@ -261,3 +265,9 @@
 @media (prefers-reduced-motion: reduce) {
   .on-root *, .on-hist * { animation: none !important; transition: none !important; }
 }
+
+/* Reparto en la página de estado: PIN grande, repartidor, visita y foto */
+.on-track { gap: 14px; }
+.on-pin { display: grid; gap: 6px; padding-bottom: 18px; border-bottom: 1px solid rgba(var(--on-fg-rgb), 0.14); }
+.on-pin-n { color: var(--on-accent); letter-spacing: 0.08em; }
+.on-track-photo { width: min(100%, 420px); max-height: 420px; object-fit: contain; object-position: left; border-radius: 2px; }

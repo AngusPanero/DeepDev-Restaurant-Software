@@ -10,8 +10,8 @@ import { cartFromOrder, loadCart, saveCart, type PublicOrder } from "./Online";
 // Solo lee: el back devuelve únicamente los pedidos del uid del token.
 // ─────────────────────────────────────────────────────────────────────────────
 const API = String(import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
-const money = (c: number, cur: string) => new Intl.NumberFormat("es-ES", { style: "currency", currency: cur || "EUR" }).format(c / 100);
-const when = (iso: string) => new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+const money = (c: number, cur: string) => new Intl.NumberFormat("es-AR", { style: "currency", currency: cur || "ARS" }).format(c / 100);
+const when = (iso: string) => new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 const STATUS: Record<PublicOrder["status"], string> = {
     payment: "Pago sin terminar", pending: "Esperando confirmación", accepted: "Confirmado", ready: "Listo", completed: "Entregado",
     rejected: "Rechazado · no se cobró", expired: "Sin respuesta · no se cobró", cancelled: "Cancelado", review: "Pago en revisión · no se cobró",
@@ -41,7 +41,7 @@ export function OnlineHistory() {
             const d = await r.json();
             setOrders(Array.isArray(d.orders) ? d.orders : []);
             setError(null);
-        } catch { setError("No pudimos cargar tus pedidos. Prueba de nuevo en un momento."); }
+        } catch { setError("No pudimos cargar tus pedidos. Probá de nuevo en un momento."); }
     }, []);
     useEffect(() => { load(); }, [load]);
 
@@ -63,14 +63,14 @@ export function OnlineHistory() {
             navigate("/onlineOrders");
         } catch (e) {
             const code = (e as { code?: string }).code;
-            setMsg({ id: o.id, text: code === "NOT_FOUND" ? "Ese local ya no toma pedidos online." : code === "ONLINE_UNAVAILABLE" ? "Los pedidos online no están disponibles ahora." : code === "EMPTY" ? "Este pedido no se puede repetir." : "No pudimos comprobar la carta. Prueba de nuevo." });
+            setMsg({ id: o.id, text: code === "NOT_FOUND" ? "Ese local ya no toma pedidos online." : code === "ONLINE_UNAVAILABLE" ? "Los pedidos online no están disponibles ahora." : code === "EMPTY" ? "Este pedido no se puede repetir." : "No pudimos comprobar la carta. Probá de nuevo." });
         } finally { setBusy(null); }
     };
 
     return (
         <div className="on-hist">
             {pendingCart.lines.length > 0 && (
-                <p className="on-ok">Tienes un pedido sin terminar ({pendingCart.lines.length} {pendingCart.lines.length === 1 ? "producto" : "productos"}). <a className="on-accent" href="/onlineOrders">Seguir con el pedido</a></p>
+                <p className="on-ok">Tenés un pedido sin terminar ({pendingCart.lines.length} {pendingCart.lines.length === 1 ? "producto" : "productos"}). <a className="on-accent" href="/onlineOrders">Seguir con el pedido</a></p>
             )}
             {error && <p className="on-notice" role="alert">{error}</p>}
             {!orders && !error && <p className="on-meta">Cargando…</p>}
@@ -85,7 +85,7 @@ export function OnlineHistory() {
                                     <summary className="on-hist-sum">
                                         <span className="on-hist-code">#{o.code}</span>
                                         <span className="on-hist-main">
-                                            <span className="on-hist-name">{o.branch?.name ?? "Pedido"} · {o.channel === "delivery" ? "Envío" : "Recoger"}</span>
+                                            <span className="on-hist-name">{o.branch?.name ?? "Pedido"} · {o.channel === "delivery" ? "Envío" : "Retiro"}</span>
                                             <span className="on-hist-st">{when(o.createdAt)} · {STATUS[o.status]}</span>
                                         </span>
                                         <span className="on-hist-amount">{["rejected", "expired", "cancelled", "review"].includes(o.status) ? <span className="on-hist-st">No cobrado</span> : money(o.totalCents, o.currency)}</span>
@@ -114,7 +114,7 @@ export function OnlineHistory() {
                                         </dl>
                                         {o.reason && <p className="on-meta">Motivo: {o.reason.text || (o.reason.unavailable.length ? `no había ${o.reason.unavailable.map((u) => u.name).join(", ")}` : "el restaurante no pudo aceptarlo")}.</p>}
                                         <div className="on-row-acts">
-                                            <button type="button" className="on-line on-line--main" disabled={busy === o.id} onClick={() => repeat(o)}>{busy === o.id ? "Comprobando la carta…" : "Repetir pedido"}</button>
+                                            <button type="button" className="on-line on-line--main" disabled={busy === o.id} onClick={() => repeat(o)}><span>{busy === o.id ? "Comprobando la carta…" : "Repetir pedido"}</span><svg className="on-arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6" /></svg></button>
                                         </div>
                                         {msg?.id === o.id && <p className="on-notice" role="status">{msg.text}</p>}
                                     </div>
