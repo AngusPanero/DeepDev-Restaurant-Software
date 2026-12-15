@@ -41,7 +41,7 @@ interface Me {
     driver: { name: string };
     branch: { id: string; name: string; address: string; timezone: string; point: { lat: number; lng: number } | null };
     state: { status: "available" | "paused" | "off"; since: string | null };
-    settings: { maxActive: number; acceptRadiusM: number; features: { checklist: boolean; route: boolean; nearNotice: boolean; emergency: boolean; tracking: boolean } };
+    settings: { maxActive: number; acceptRadiusM: number; features: { checklist: boolean; route: boolean; nearNotice: boolean; emergency: boolean; tracking: boolean; liveMap?: boolean } };
     deliveries: Job[];
     today: { code: string; status: string; place: string | null; at: string | null }[];
 }
@@ -209,7 +209,7 @@ export default function Driver() {
     useEffect(() => { const id = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(id); }, []);
 
     const onRoute = !!me?.deliveries.some((d) => d.status === "on_route");
-    const track = useTracking(onRoute && !!me && (me.settings.features.tracking || me.settings.features.nearNotice));
+    const track = useTracking(onRoute && !!me && (me.settings.features.tracking || me.settings.features.nearNotice || !!me.settings.features.liveMap));
 
     const done = (m: string) => { setOk(m); setError(null); load(); window.setTimeout(() => setOk(null), 6000); };
     const fail = (e: unknown) => { const r = readErr(e); setError(message(r)); if (r.code === "DELIVERY_CHANGED") load(); };
@@ -237,7 +237,7 @@ export default function Driver() {
             {ok && <p className="dr-ok" role="status">{ok}</p>}
 
             {/* Estado del seguimiento: el repartidor sabe si el cliente lo está viendo */}
-            {route.length > 0 && (f.tracking || f.nearNotice) && (
+            {route.length > 0 && (f.tracking || f.nearNotice || f.liveMap) && (
                 <p className={`dr-track ${track.problem ? "dr-track--bad" : ""}`} role="status">
                     {track.problem === "denied" ? "La ubicación está bloqueada: actívala en los permisos del navegador."
                         : track.problem === "offline" ? "Sin conexión: tu posición se envía apenas vuelva la red."
@@ -421,7 +421,7 @@ function OnRoute({ j, tz, first, canDefer, lastPoint, onDone, onError }: { j: Jo
         <div className={`dr-route ${first ? "dr-route--next" : ""}`}>
             <JobHead j={j} tz={tz} extra={j.pinLocked ? <p className="dr-notice">PIN bloqueado: llama al local para que el encargado autorice la entrega.</p> : null} />
             <div className="dr-actions">
-                <a className="dr-line dr-line--main" href={navUrl(j)} target="_blank" rel="noopener noreferrer">Navegar ↗</a>
+                <a className="dr-line dr-line--main" href={navUrl(j)} target="_blank" rel="noopener noreferrer">Ver Mapa ↗</a>
                 <button type="button" className="dr-line" onClick={call}>Llamar al cliente</button>
                 <button type="button" className="dr-line" onClick={() => setShowLines((s) => !s)}>{showLines ? "Ocultar pedido" : "Ver pedido"}</button>
                 {canDefer && <button type="button" className="dr-line" onClick={defer}>Dejar para el final</button>}

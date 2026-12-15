@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
+import "maplibre-gl/dist/maplibre-gl.css"; // estilos del mapa en vivo del reparto
 import "./online.css";
 import { UseTheme } from "../contexts/ThemeContext";
 import { UseSession } from "../contexts/SessionContext";
@@ -89,6 +90,8 @@ interface Tracking {
     pin: string | null; pinUsed: boolean; driverName: string | null; driverKm: number | null; driverAt: string | null;
     pickedUpAt: string | null; absentAt: string | null; deliveredAt: string | null;
     place: "hand" | "reception" | "door" | "other" | "local" | null; receiverName: string; hasPhoto: boolean; localPhone: string;
+    // Mapa en vivo (si el dueño lo activó): el repartidor solo si este pedido es su próxima entrega
+    map: { next: boolean; driver: { lat: number; lng: number; at: string } | null; dest: { lat: number; lng: number } | null } | null;
 }
 
 // ── Carrito en este navegador ─────────────────────────────────────────────────
@@ -1308,6 +1311,92 @@ export function OnlineStatus() {
 const TRACK_TITLE: Partial<Record<Tracking["status"], string>> = {
     on_route: "Va en camino", absent: "Pasamos y no había nadie", pickup: "Pásalo a buscar", failed: "No se pudo entregar", delivered: "Entregado",
 };
+// ── Mapa en vivo ──────────────────────────────────────────────────────────────
+// MapLibre con los mapas de OpenFreeMap (gratis, sin clave) y datos de OpenStreetMap.
+// Se carga solo cuando hace falta (el resto de la web no paga ese peso).
+// El repartidor se desliza entre una posición y la siguiente; el mapa lo sigue hasta que
+// el cliente lo mueve con el dedo ("Centrar" lo vuelve a seguir).
+type LL = { lat: number; lng: number };
+const MAP_STYLE = { dark: "https://tiles.openfreemap.org/styles/dark", light: "https://tiles.openfreemap.org/styles/positron" };
+function LiveMap({ driver, dest, name }: { driver: (LL & { at: string }) | null; dest: LL | null; name: string | null }) {
+    const box = useRef<HTMLDivElement>(null);
+    const api = useRef<{ map: import("maplibre-gl").Map; car: import("maplibre-gl").Marker; home: import("maplibre-gl").Marker | null } | null>(null);
+    const follow = useRef(true);
+    const [failed, setFailed] = useState(false);
+    const [free, setFree] = useState(false);
+    const { theme } = UseTheme();
+    const dark = theme !== "light";
+
+    // Crear el mapa una vez
+    useEffect(() => {
+        let gone = false;
+        (async () => {
+            try {
+                // Según cómo empaquete Vite el módulo, viene como export por defecto o con nombres
+                const mod = await import("maplibre-gl");
+                const ml = (mod as unknown as { default?: typeof mod }).default ?? mod;
+                // MapLibre 6 busca su worker al lado de su propio archivo, pero Vite lo mete en otro chunk
+                // ("Worker failed to load"). Con ?worker&url Vite arma el worker (con lo que importa) y da su URL.
+                const { default: workerUrl } = await import("maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url");
+                ml.setWorkerUrl(workerUrl);
+                if (gone || !box.current) return;
+                const center = driver ?? dest;
+                const map = new ml.Map({
+                    container: box.current, style: dark ? MAP_STYLE.dark : MAP_STYLE.light,
+                    center: center ? [center.lng, center.lat] : [0, 0], zoom: center ? 15 : 1,
+                    attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, cooperativeGestures: true,
+                });
+                map.touchZoomRotate.disableRotation();
+                let swapped = false;
+                // Si falla el estilo oscuro entero, se pasa al claro. Los errores de un mosaico suelto no cambian nada.
+                map.on("error", (raw) => {
+                    const ev = raw as unknown as { error?: { message?: string }; sourceId?: string; tile?: unknown };
+                    console.error("Mapa 🔴", ev.sourceId ?? "estilo", ev.error?.message);
+                    if (dark && !swapped && !ev.sourceId && !ev.tile && !map.isStyleLoaded()) { swapped = true; map.setStyle(MAP_STYLE.light); }
+                });
+                const pin = (cls: string, label: string) => { const el = document.createElement("div"); el.className = cls; el.setAttribute("aria-label", label); el.innerHTML = "<span></span>"; return el; };
+                const car = new ml.Marker({ element: pin("on-map-car", name ? `${name}, tu repartidor` : "Tu repartidor") }).setLngLat(driver ? [driver.lng, driver.lat] : [0, 0]);
+                if (driver) car.addTo(map);
+                const home = dest ? new ml.Marker({ element: pin("on-map-home", "Tu dirección") }).setLngLat([dest.lng, dest.lat]).addTo(map) : null;
+                // Si el cliente mueve el mapa, deja de seguir al repartidor
+                map.on("dragstart", () => { follow.current = false; setFree(true); });
+                map.on("load", () => { if (driver && dest) map.fitBounds([[Math.min(driver.lng, dest.lng), Math.min(driver.lat, dest.lat)], [Math.max(driver.lng, dest.lng), Math.max(driver.lat, dest.lat)]], { padding: 56, maxZoom: 16, duration: 0 }); });
+                api.current = { map, car, home };
+            } catch (e) { console.error("Mapa 🔴", (e as Error)?.message); setFailed(true); }
+        })();
+        return () => { gone = true; api.current?.map.remove(); api.current = null; };
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Cada posición nueva: el repartidor se desliza (1,2 s) y el mapa lo acompaña
+    useEffect(() => {
+        const a = api.current;
+        if (!a || !driver) return;
+        if (!a.car.getElement().isConnected) a.car.setLngLat([driver.lng, driver.lat]).addTo(a.map);
+        const from = a.car.getLngLat(), to = { lng: driver.lng, lat: driver.lat };
+        const t0 = performance.now(), dur = 1200;
+        let raf = 0;
+        const step = (t: number) => {
+            const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+            a.car.setLngLat([from.lng + (to.lng - from.lng) * e, from.lat + (to.lat - from.lat) * e]);
+            if (k < 1) raf = requestAnimationFrame(step);
+        };
+        raf = requestAnimationFrame(step);
+        if (follow.current) a.map.easeTo({ center: [to.lng, to.lat], duration: dur });
+        return () => cancelAnimationFrame(raf);
+    }, [driver?.lat, driver?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    if (failed) return null;
+    return (
+        <figure className="on-map">
+            <div ref={box} className="on-map-box" role="region" aria-label="Mapa con tu repartidor y tu dirección" />
+            <figcaption className="on-map-cap">
+                <span>{driver ? <><span className="on-map-dot on-map-dot--car" aria-hidden="true" /> {name ?? "Repartidor"}{dest ? <> · <span className="on-map-dot on-map-dot--home" aria-hidden="true" /> Tu dirección</> : null}</> : "Esperando la ubicación del repartidor…"}</span>
+                {free && driver && <button type="button" className="on-map-center" onClick={() => { follow.current = true; setFree(false); api.current?.map.easeTo({ center: [driver.lng, driver.lat], zoom: 15 }); }}>Centrar</button>}
+            </figcaption>
+        </figure>
+    );
+}
+
 const PLACE_TEXT: Record<string, string> = { hand: "en mano", reception: "en recepción o portería", door: "en la puerta", other: "a otra persona", local: "en el local" };
 function TrackingBlock({ order, tr, token }: { order: PublicOrder; tr: Tracking; token: string }) {
     const [photo, setPhoto] = useState<string | null>(null);
@@ -1329,6 +1418,11 @@ function TrackingBlock({ order, tr, token }: { order: PublicOrder; tr: Tracking;
                 </div>
             )}
             {tr.status === "preparing" && <p className="on-text">Cuando el repartidor salga del local, lo vas a ver acá.</p>}
+            {tr.status === "on_route" && tr.map && (
+                tr.map.next
+                    ? <LiveMap driver={tr.map.driver} dest={tr.map.dest} name={tr.driverName} />
+                    : <p className="on-meta">El repartidor está entregando otro pedido antes del tuyo. Cuando vaya hacia tu dirección lo vas a ver en el mapa.</p>
+            )}
             {tr.status === "on_route" && (
                 <p className="on-text">
                     {tr.driverName ? <><b>{tr.driverName}</b> va con tu pedido</> : "El repartidor va con tu pedido"}{tr.pickedUpAt ? <> desde las {timeOf(tr.pickedUpAt)}</> : null}.

@@ -271,3 +271,18 @@
 .on-pin { display: grid; gap: 6px; padding-bottom: 18px; border-bottom: 1px solid rgba(var(--on-fg-rgb), 0.14); }
 .on-pin-n { color: var(--on-accent); letter-spacing: 0.08em; }
 .on-track-photo { width: min(100%, 420px); max-height: 420px; object-fit: contain; object-position: left; border-radius: 2px; }
+
+/* Mapa en vivo del reparto: sin caja, solo una línea arriba y abajo */
+.on-map { margin: 0; display: grid; gap: 8px; }
+.on-map-box { width: 100%; height: clamp(260px, 46vh, 420px); border-top: 1px solid var(--on-line); border-bottom: 1px solid var(--on-line); overflow: hidden; }
+.on-map-cap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 18px; font: 400 13px/1.4 var(--on-font, inherit); color: rgba(var(--on-fg-rgb), 0.66); }
+.on-map-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: 0; }
+.on-map-dot--car { background: #4B92F4; }
+.on-map-dot--home { background: transparent; border: 2px solid #FFD23F; }
+.on-map-center { min-height: 36px; padding: 0; background: none; border: 0; cursor: pointer; color: var(--on-accent); font: 500 14px/1 inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+/* Marcadores: repartidor (punto azul con borde) y tu dirección (anillo) */
+.on-map-car { width: 22px; height: 22px; border-radius: 50%; background: #4B92F4; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); }
+.on-map-home { width: 18px; height: 18px; border-radius: 50%; background: #0A1421; border: 3px solid #FFD23F; }
+.on-map-car span, .on-map-home span { display: none; }
+.maplibregl-ctrl-attrib { font-size: 10px; }
+.on-text:empty { display: none; }

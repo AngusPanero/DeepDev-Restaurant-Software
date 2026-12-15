@@ -160,10 +160,11 @@ export function OnlineSection({ ctx }: { ctx: Ctx }) {
 }
 
 // ── Reparto ──────────────────────────────────────────────────────────────────
-type Features = { checklist: boolean; route: boolean; nearNotice: boolean; emergency: boolean; tracking: boolean };
+type Features = { checklist: boolean; route: boolean; nearNotice: boolean; emergency: boolean; tracking: boolean; liveMap: boolean };
 interface DeliveryResp { maxActive: number; acceptRadiusM: number; features: Features; phones: { branchId: string; name: string; phone: string }[] }
 const FEATURES: { key: keyof Features; label: string; hint: string }[] = [
     { key: "tracking", label: "El cliente ve a cuánto está el repartidor", hint: "Solo la distancia (no el punto exacto) y solo mientras lleva su pedido. El móvil del repartidor manda su posición cada pocos segundos." },
+    { key: "liveMap", label: "Seguimiento en el mapa", hint: "El cliente ve al repartidor moverse en un mapa, solo cuando su pedido es la próxima entrega (si lleva otro antes, no ve hacia dónde va)." },
     { key: "nearNotice", label: "Aviso “está llegando”", hint: "Email al cliente cuando el repartidor está a menos de 800 m." },
     { key: "route", label: "Orden de reparto", hint: "Con varios pedidos, el repartidor puede dejar uno para el final." },
     { key: "checklist", label: "Checklist de bultos al salir", hint: "Antes de marcar “Retirado del local”, el repartidor tilda cada producto." },
@@ -175,7 +176,7 @@ function DeliveryBlock({ ctx }: { ctx: Ctx }) {
     const [hidden, setHidden] = useState(false);
     const [max, setMax] = useState("3");
     const [radius, setRadius] = useState("300");
-    const [features, setFeatures] = useState<Features>({ checklist: false, route: true, nearNotice: false, emergency: false, tracking: true });
+    const [features, setFeatures] = useState<Features>({ checklist: false, route: true, nearNotice: false, emergency: false, tracking: true, liveMap: false });
     const [phones, setPhones] = useState<Record<string, string>>({});
     const [pin, setPin] = useState("");
     const act = useAction(ctx);
