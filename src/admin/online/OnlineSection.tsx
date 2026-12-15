@@ -174,7 +174,7 @@ const PHONE_RE = /^\+?[0-9 ()-]{6,30}$/;
 function DeliveryBlock({ ctx }: { ctx: Ctx }) {
     const [resp, setResp] = useState<DeliveryResp | null>(null);
     const [hidden, setHidden] = useState(false);
-    const [max, setMax] = useState("3");
+    const [max, setMax] = useState("5");
     const [radius, setRadius] = useState("300");
     const [features, setFeatures] = useState<Features>({ checklist: false, route: true, nearNotice: false, emergency: false, tracking: true, liveMap: false });
     const [phones, setPhones] = useState<Record<string, string>>({});
@@ -197,7 +197,7 @@ function DeliveryBlock({ ctx }: { ctx: Ctx }) {
     const submit = async (e: FormEvent) => {
         e.preventDefault();
         const m = Number(max), r = Number(radius);
-        if (!Number.isInteger(m) || m < 1 || m > 6) return act.setError("Pedidos por repartidor: de 1 a 6.");
+        if (!Number.isInteger(m) || m < 1 || m > 12) return act.setError("Pedidos por repartidor: de 1 a 12.");
         if (!Number.isInteger(r) || r < 0 || r > 2000) return act.setError("Distancia para aceptar: de 0 a 2000 m (0 = no se controla).");
         const list = resp.phones.map((p) => ({ branchId: p.branchId, phone: (phones[p.branchId] ?? "").trim() }));
         const badPhone = list.find((p) => p.phone && !PHONE_RE.test(p.phone));
@@ -217,8 +217,8 @@ function DeliveryBlock({ ctx }: { ctx: Ctx }) {
                 Si no hay nadie, el cliente recibe un email y el encargado decide: nuevo intento, que lo retire en el local con el mismo PIN o que no se entregue.
             </p>
             <div className="ad-grid">
-                <label className="ad-field"><span className="ad-label">Pedidos a la vez por repartidor (1–6)</span>
-                    <input className="ad-input" inputMode="numeric" maxLength={1} value={max} onChange={(e) => setMax(e.target.value.replace(/\D/g, ""))} /></label>
+                <label className="ad-field"><span className="ad-label">Pedidos a la vez por repartidor (1–12)</span>
+                    <input className="ad-input" inputMode="numeric" maxLength={2} value={max} onChange={(e) => setMax(e.target.value.replace(/\D/g, ""))} /></label>
                 <label className="ad-field"><span className="ad-label">Distancia máxima al local para aceptar (m, 0 = sin control)</span>
                     <input className="ad-input" inputMode="numeric" maxLength={4} value={radius} onChange={(e) => setRadius(e.target.value.replace(/\D/g, ""))} /></label>
             </div>

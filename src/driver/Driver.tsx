@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { UseTheme } from "../contexts/ThemeContext";
 import { UseSession } from "../contexts/SessionContext";
@@ -9,17 +9,23 @@ import "./driver.css";
 // Perfil del repartidor (ruta /reparto, rol "repartidor"). Pensado para el móvil
 // en el soporte del vehículo: botones grandes, una sola columna, sin cajas.
 //
-//   Turno       disponible / pausa / fuera (el encargado solo asigna a "disponible")
-//   Asignados   lo que le asignó el encargado: los acepta en el local con su clave
-//   Para salir  "Retirado del local" (con checklist de bultos si el dueño lo activó)
-//   En reparto  navegar, llamar al cliente, entregar con el PIN del cliente
-//               (puerta, recepción u otra persona: con foto), "no hay nadie",
-//               dejar para el final, incidencias, emergencia
+//   Arriba      turno (disponible / pausa / fuera) y un punto verde "En línea"
+//               que late; sin señal se pone rojo y dice "Offline".
+//   Asignados   lo que le asignó la caja: los acepta en el local con su clave
+//   Para salir  "Retirado del local" (con checklist si el dueño lo activó)
+//   En reparto  cada pedido muestra solo código, nombre, dirección y "Entregar".
+//               El resto (navegar, llamar, ver pedido, dejar para el final, no hay
+//               nadie, incidencia) va en el menú ≡ de cada pedido, en una hoja.
+//   Sin entregar si no había nadie, el pedido sigue siendo suyo: puede volver a
+//               intentar, sumar fotos de respaldo o dejarlo en el local (con su
+//               clave, en el local): ahí se desliga y decide la caja.
+//   Orden       más cerca primero o el que estuvo listo antes (se guarda en el
+//               móvil). Los que deja para el final van al último. El orden se le
+//               avisa al back: el mapa del cliente sigue al próximo pedido.
 //
 // Ubicación: mientras haya un reparto en curso manda su posición cada 7 s.
-// En el navegador eso solo funciona con la pantalla encendida: se pide Wake Lock
-// para que no se apague, la posición se reenvía al volver la conexión y se
-// muestra hace cuánto salió la última. En segundo plano real hace falta la app.
+// En el navegador eso solo funciona con la pantalla encendida (Wake Lock); la
+// posición se reenvía al volver la conexión. En segundo plano real hace falta la app.
 //
 // Nada de esto decide nada: el back valida local, dueño del pedido, PIN e intentos.
 // TODO (Angus): pasar los textos a UseLanguage() en los 4 idiomas.
@@ -27,13 +33,13 @@ import "./driver.css";
 const API = String(import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
 const http = axios.create({ baseURL: API, withCredentials: true, timeout: 20000 });
 
-type Status = "assigned" | "accepted" | "on_route";
+type Status = "assigned" | "accepted" | "on_route" | "absent";
 type Place = "hand" | "reception" | "door" | "other";
 type Incident = "no_responde" | "direccion" | "danado" | "otro";
 interface Line { qty: number; name: string; kind: "item" | "set"; options: string[] }
 interface Job {
     id: string; code: string; status: Status; sequence: number; attempt: number; pinLocked: boolean; pinLeft: number;
-    times: { assignedAt?: string; acceptedAt?: string; pickedUpAt?: string }; checklistOk: boolean;
+    times: { assignedAt?: string; acceptedAt?: string; pickedUpAt?: string }; checklistOk: boolean; deferredAt: string | null; readyAt: string | null; absentAt: string | null; visits: number; photos: number;
     customerName: string; address: { street: string; floor: string; city: string; postalCode: string; notes: string } | null;
     point: { lat: number; lng: number; verified: boolean } | null; notes: string; lines: Line[]; incidents: number;
 }
@@ -62,7 +68,8 @@ const INCIDENTS: { id: Incident; label: string }[] = [
     { id: "danado", label: "Pedido dañado" },
     { id: "otro", label: "Otro" },
 ];
-const TODAY: Record<string, string> = { delivered: "Entregado", absent: "No había nadie", pickup: "Lo retira en el local", failed: "No entregado" };
+const PLACE_SHORT: Record<string, string> = { hand: "en mano", reception: "recepción", door: "puerta", other: "a otra persona", local: "en el local" };
+const TODAY: Record<string, string> = { delivered: "Entregado", absent: "No había nadie", returned: "Lo dejaste en el local", pickup: "Lo retira en el local", failed: "No entregado" };
 
 // Mensaje claro para cada código del back (nunca se muestra el error crudo)
 type ApiErr = { status: number; code: string; body: Record<string, unknown> };
@@ -89,6 +96,8 @@ const message = (e: ApiErr): string => {
         case "IMAGE_INVALID": case "IMAGE_NOT_FOUND": case "UPLOAD": return "La foto no se pudo subir. Prueba de nuevo.";
         case "PHOTOS_DISABLED": return "Las fotos no están configuradas. Avisa al local.";
         case "TOO_MANY_REQUESTS": return "Demasiados intentos seguidos. Espera un momento.";
+        case "TOO_MANY_VISITS": return "Ya registraste 10 visitas: déjalo en el local.";
+        case "TOO_MANY_PHOTOS": return "Ya hay 20 fotos de este pedido.";
         case "VALIDATION_ERROR": return "Revisa los datos.";
         case "OFFLINE": case "TIMEOUT": return "Sin conexión. Prueba de nuevo en un momento.";
         default: return e.status === 401 || e.status === 403 ? "Tu sesión terminó. Vuelve a entrar." : "Algo falló. Prueba de nuevo.";
@@ -129,42 +138,52 @@ async function uploadPhoto(jobId: string, file: File): Promise<string> {
     return String(sig.fields.public_id);
 }
 
+
+// Distancia en línea recta (km), solo para ordenar y mostrar
+const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+    const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+    return 12742 * Math.asin(Math.sqrt(h));
+};
+const kmText = (v: number) => (v < 1 ? `${Math.round(v * 1000 / 50) * 50} m` : `${v.toLocaleString("es-ES", { maximumFractionDigits: 1 })} km`);
+
 // ═════════════════════════════════════════════════════════════════════════════
 //  Seguimiento: posición cada 7 s mientras haya un reparto en curso
 // ═════════════════════════════════════════════════════════════════════════════
-function useTracking(active: boolean) {
+function useTracking(active: boolean, onSent: () => void) {
     const last = useRef<Point | null>(null);
-    const [sentAt, setSentAt] = useState<number | null>(null);
-    const [problem, setProblem] = useState<"" | "denied" | "offline" | "unavailable">("");
-    const [awake, setAwake] = useState(false);
+    const [pos, setPos] = useState<Point | null>(null);
+    const [denied, setDenied] = useState(false);
+    const sentRef = useRef(onSent);
+    sentRef.current = onSent;
 
     useEffect(() => {
-        if (!active) { setProblem(""); return; }
-        if (!("geolocation" in navigator)) { setProblem("unavailable"); return; }
+        if (!active || !("geolocation" in navigator)) return;
         let stop = false;
         let lock: { release: () => Promise<void> } | null = null;
+        let shown: Point | null = null;
         const watch = navigator.geolocation.watchPosition(
-            (p) => { last.current = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.min(100000, Math.round(p.coords.accuracy)) }; setProblem((x) => (x === "denied" || x === "unavailable" ? "" : x)); },
-            (e) => setProblem(e.code === e.PERMISSION_DENIED ? "denied" : "unavailable"),
+            (p) => {
+                const pt = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.min(100000, Math.round(p.coords.accuracy)) };
+                last.current = pt; setDenied(false);
+                // Para ordenar por cercanía alcanza con actualizar cada ~60 m
+                if (!shown || km(shown, pt) > 0.06) { shown = pt; setPos(pt); }
+            },
+            (e) => { if (e.code === e.PERMISSION_DENIED) setDenied(true); },
             { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
         );
         // Si el móvil corta la red, la última posición queda guardada y sale apenas vuelve
         const send = async () => {
-            if (stop || !last.current) return;
-            if (!navigator.onLine) { setProblem("offline"); return; }
-            try { await http.post("/driver/location", { point: last.current }, { timeout: 8000 }); setSentAt(Date.now()); setProblem((x) => (x === "offline" ? "" : x)); }
-            catch (e) { const r = readErr(e); if (r.code === "OFFLINE" || r.code === "TIMEOUT") setProblem("offline"); }
+            if (stop || !last.current || !navigator.onLine) return;
+            try { await http.post("/driver/location", { point: last.current }, { timeout: 8000 }); sentRef.current(); } catch { /* el punto rojo ya lo muestra */ }
         };
         const timer = window.setInterval(send, SEND_MS);
         // Pantalla encendida (Wake Lock): si el sistema la apaga, el navegador deja de dar la posición
         const keepAwake = async () => {
             try {
-                const wl = (navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void>; addEventListener: (t: "release", f: () => void) => void }> } }).wakeLock;
-                if (!wl || document.visibilityState !== "visible") return;
-                const l = await wl.request("screen");
-                lock = l; setAwake(true);
-                l.addEventListener("release", () => setAwake(false));
-            } catch { setAwake(false); }
+                const wl = (navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+                if (wl && document.visibilityState === "visible") lock = await wl.request("screen");
+            } catch { /* sin Wake Lock: sigue igual */ }
         };
         const onVisible = () => { if (document.visibilityState === "visible") { keepAwake(); send(); } };
         keepAwake(); send();
@@ -179,83 +198,180 @@ function useTracking(active: boolean) {
             lock?.release().catch(() => {});
         };
     }, [active]);
-    return { sentAt, problem, awake, last };
+    return { pos, denied, last };
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
 //  Pantalla
 // ═════════════════════════════════════════════════════════════════════════════
+// Pestañas (se guarda la última en el móvil)
+type Tab = "deliver" | "accept" | "done" | "failed";
+const TAB_KEY = "dd_driver_tab";
+const readTab = (): Tab => { try { const v = localStorage.getItem(TAB_KEY); return v === "accept" || v === "done" || v === "failed" ? v : "deliver"; } catch { return "deliver"; } };
+type Sort = "near" | "ready";
+const SORT_KEY = "dd_driver_sort";
+const readSort = (): Sort => { try { return localStorage.getItem(SORT_KEY) === "ready" ? "ready" : "near"; } catch { return "near"; } };
+const OFFLINE_AFTER_MS = 30_000;
+type Open = null | { kind: "menu" | "deliver" | "absent" | "incident" | "lines" | "evidence" | "return"; job: Job };
+
 export default function Driver() {
     const { theme } = UseTheme();
     const { handleLogout } = UseSession();
     const [me, setMe] = useState<Me | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [ok, setOk] = useState<string | null>(null);
-    const [now, setNow] = useState(Date.now());
     const [soundOn, setSoundOn] = useState(audioReady);
+    const [sort, setSort] = useState<Sort>(readSort);
+    const [open, setOpen] = useState<Open>(null);
+    const [tab, setTab] = useState<Tab>(readTab);
+    const pickTab = (t: Tab) => { setTab(t); try { localStorage.setItem(TAB_KEY, t); } catch { /* modo privado */ } window.scrollTo({ top: 0 }); };
+    // "En línea": hubo respuesta del servidor hace menos de 30 s y el móvil tiene red
+    const [lastOk, setLastOk] = useState(0);
+    const [now, setNow] = useState(Date.now());
     const known = useRef<Set<string> | null>(null);
+    const sentOrder = useRef("");
 
     const load = useCallback(async () => {
         try {
             const { data } = await http.get<Me>("/driver/me");
-            // Pedido nuevo asignado: sonido y vibración
             const assigned = data.deliveries.filter((d) => d.status === "assigned").map((d) => d.id);
             if (known.current && assigned.some((id) => !known.current!.has(id))) { playChime("listo"); navigator.vibrate?.([200, 100, 200]); }
             known.current = new Set(assigned);
-            setMe(data); setError(null);
+            setMe(data); setError(null); setLastOk(Date.now());
         } catch (e) { setError(message(readErr(e))); }
     }, []);
     useEffect(() => { load(); const id = window.setInterval(() => { if (document.visibilityState === "visible") load(); }, POLL_MS); return () => window.clearInterval(id); }, [load]);
-    useEffect(() => { const id = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(id); }, []);
+    useEffect(() => {
+        const tick = () => setNow(Date.now());
+        const id = window.setInterval(tick, 5000);
+        window.addEventListener("online", tick); window.addEventListener("offline", tick);
+        return () => { window.clearInterval(id); window.removeEventListener("online", tick); window.removeEventListener("offline", tick); };
+    }, []);
 
     const onRoute = !!me?.deliveries.some((d) => d.status === "on_route");
-    const track = useTracking(onRoute && !!me && (me.settings.features.tracking || me.settings.features.nearNotice || !!me.settings.features.liveMap));
+    const f = me?.settings.features;
+    const track = useTracking(onRoute && !!f && (f.tracking || f.nearNotice || !!f.liveMap), () => setLastOk(Date.now()));
+    const online = navigator.onLine && now - lastOk < OFFLINE_AFTER_MS;
 
-    const done = (m: string) => { setOk(m); setError(null); load(); window.setTimeout(() => setOk(null), 6000); };
-    const fail = (e: unknown) => { const r = readErr(e); setError(message(r)); if (r.code === "DELIVERY_CHANGED") load(); };
+    // Orden: los que dejó para el final van últimos; el resto por cercanía o por hora de listo
+    const origin = track.pos ?? me?.branch.point ?? null;
+    const order = useCallback((list: Job[]) => {
+        const dist = (j: Job) => (origin && j.point ? km(origin, j.point) : Infinity);
+        const time = (j: Job) => new Date(j.readyAt || j.times.acceptedAt || 0).getTime();
+        return [...list].sort((a, b) => {
+            if (!!a.deferredAt !== !!b.deferredAt) return a.deferredAt ? 1 : -1;
+            if (a.deferredAt && b.deferredAt) return new Date(a.deferredAt).getTime() - new Date(b.deferredAt).getTime();
+            return sort === "near" ? dist(a) - dist(b) || time(a) - time(b) : time(a) - time(b) || dist(a) - dist(b);
+        });
+    }, [origin, sort]);
+    const route = useMemo(() => order(me?.deliveries.filter((d) => d.status === "on_route") ?? []), [me, order]);
+    const toPick = useMemo(() => order(me?.deliveries.filter((d) => d.status === "accepted") ?? []), [me, order]);
+    const missed = useMemo(() => order(me?.deliveries.filter((d) => d.status === "absent") ?? []), [me, order]);
+
+    // El back sabe el orden (el mapa del cliente sigue al próximo)
+    useEffect(() => {
+        const ids = [...route, ...toPick].map((j) => j.id);
+        const key = ids.join(",");
+        if (!ids.length || key === sentOrder.current) return;
+        sentOrder.current = key;
+        http.post("/driver/sequence", { ids }).catch(() => { sentOrder.current = ""; });
+    }, [route, toPick]);
+
+    const pickSort = (s: Sort) => { setSort(s); try { localStorage.setItem(SORT_KEY, s); } catch { /* modo privado */ } };
+    const done = (m: string) => { setOpen(null); setOk(m); setError(null); load(); window.setTimeout(() => setOk(null), 6000); };
+    const fail = (e: unknown) => { const r = readErr(e); setError(message(r)); if (r.code === "DELIVERY_CHANGED") { setOpen(null); load(); } };
 
     const root = `dr theme-${theme === "light" ? "light" : "dark"}`;
-    if (!me) return <main className={root}><p className="dr-meta">{error ?? "Cargando…"}</p></main>;
-
+    if (!me || !f) return <main className={root}><p className="dr-meta">{error ?? "Cargando…"}</p></main>;
     const tz = me.branch.timezone;
-    const f = me.settings.features;
     const assigned = me.deliveries.filter((d) => d.status === "assigned");
-    const toPick = me.deliveries.filter((d) => d.status === "accepted");
-    const route = me.deliveries.filter((d) => d.status === "on_route");
-    const ago = track.sentAt ? Math.round((now - track.sentAt) / 1000) : null;
+    const failedToday = me.today.filter((t) => t.status === "returned" || t.status === "failed");
+    const deliveredToday = me.today.filter((t) => t.status === "delivered" || t.status === "pickup");
+    const show = (t: Tab) => tab === t;
+    const distOf = (j: Job) => (track.pos && j.point ? kmText(km(track.pos, j.point)) : null);
 
     return (
         <main className={root}>
             <header className="dr-head">
                 <p className="dr-kicker"><span>{me.branch.name}</span> · {me.driver.name}</p>
-                <h1 className="dr-title">{route.length ? "En reparto" : toPick.length ? "Para salir" : assigned.length ? "Te asignaron pedidos" : me.state.status === "available" ? "Esperando pedidos" : "Fuera de turno"}</h1>
-                <Shift status={me.state.status} onDone={done} onError={fail} />
+                <div className="dr-head-row">
+                    <Shift status={me.state.status} onDone={done} onError={fail} />
+                    <span className={`dr-live ${online ? "dr-live--on" : "dr-live--off"}`} role="status" aria-live="polite">
+                        <span className="dr-live-dot" aria-hidden="true" />{online ? "En línea" : "Offline"}
+                    </span>
+                </div>
                 {!soundOn && <button type="button" className="dr-line" onClick={() => { unlockAudio(); window.setTimeout(() => { playChime("listo"); setSoundOn(audioReady()); }, 60); }}>Activar sonido de avisos</button>}
             </header>
 
             {error && <p className="dr-notice" role="alert">{error}</p>}
             {ok && <p className="dr-ok" role="status">{ok}</p>}
+            {route.length > 0 && track.denied && <p className="dr-notice" role="alert">La ubicación está bloqueada: actívala en los permisos del navegador.</p>}
 
-            {/* Estado del seguimiento: el repartidor sabe si el cliente lo está viendo */}
-            {route.length > 0 && (f.tracking || f.nearNotice || f.liveMap) && (
-                <p className={`dr-track ${track.problem ? "dr-track--bad" : ""}`} role="status">
-                    {track.problem === "denied" ? "La ubicación está bloqueada: actívala en los permisos del navegador."
-                        : track.problem === "offline" ? "Sin conexión: tu posición se envía apenas vuelva la red."
-                        : track.problem === "unavailable" ? "El móvil no da la ubicación. Revisa el GPS."
-                        : ago === null ? "Buscando tu ubicación…" : `Ubicación enviada hace ${ago} s`}
-                    <span>{track.awake ? "Pantalla siempre encendida" : "Deja esta pantalla abierta y encendida mientras repartes"}</span>
-                </p>
+            {/* Pestañas: Todos · Por aceptar · Por entregar · Fallidos */}
+            <nav className="dr-tabs" aria-label="Ver">
+                {([
+                    ["deliver", "Por entregar", toPick.length + route.length],
+                    ["accept", "Por aceptar", assigned.length],
+                    ["done", "Entregados", deliveredToday.length],
+                    ["failed", "Fallidos", missed.length + failedToday.length],
+                ] as [Tab, string, number][]).map(([id, label, n]) => (
+                    <button key={id} type="button" aria-pressed={tab === id} className={`dr-tab ${tab === id ? "dr-tab--on" : ""} ${id === "accept" && n > 0 ? "dr-tab--alert" : ""}`} onClick={() => pickTab(id)}>
+                        {label}{n > 0 && <span className="dr-tab-n">{n}</span>}
+                    </button>
+                ))}
+            </nav>
+
+            {show("accept") && assigned.length > 0 && <Assigned jobs={assigned} me={me} onDone={done} onError={fail} />}
+
+            {show("deliver") && route.length > 0 && (
+                <section className="dr-block" aria-label="En reparto">
+                    <div className="dr-block-head">
+                        <h2 className="dr-label"><span>{String(route.length).padStart(2, "0")}</span> / En reparto</h2>
+                        {route.length > 1 && (
+                            <div className="dr-sort" role="radiogroup" aria-label="Ordenar">
+                                <button type="button" role="radio" aria-checked={sort === "near"} className={`dr-sort-opt ${sort === "near" ? "dr-sort-opt--on" : ""}`} onClick={() => pickSort("near")}>Más cerca</button>
+                                <button type="button" role="radio" aria-checked={sort === "ready"} className={`dr-sort-opt ${sort === "ready" ? "dr-sort-opt--on" : ""}`} onClick={() => pickSort("ready")}>Listo antes</button>
+                            </div>
+                        )}
+                    </div>
+                    <ol className="dr-jobs">
+                        {route.map((j, i) => (
+                            <li key={j.id} className={`dr-card ${i === 0 ? "dr-card--next" : ""}`}>
+                                <CardHead j={j} tz={tz} dist={distOf(j)} onMenu={() => setOpen({ kind: "menu", job: j })} />
+                                {j.pinLocked
+                                    ? <p className="dr-notice">PIN bloqueado: llama al local para que autoricen la entrega.</p>
+                                    : <button type="button" className="dr-line dr-line--main dr-line--big" onClick={() => setOpen({ kind: "deliver", job: j })}>Entregar</button>}
+                            </li>
+                        ))}
+                    </ol>
+                </section>
             )}
 
-            {assigned.length > 0 && <Assigned jobs={assigned} me={me} onDone={done} onError={fail} />}
+            {show("failed") && missed.length > 0 && (
+                <section className="dr-block dr-block--alert" aria-label="Sin entregar">
+                    <h2 className="dr-label"><span>{String(missed.length).padStart(2, "0")}</span> / Sin entregar · no había nadie</h2>
+                    <ol className="dr-jobs">
+                        {missed.map((j) => (
+                            <li key={j.id} className="dr-card">
+                                <CardHead j={j} tz={tz} dist={distOf(j)} onMenu={() => setOpen({ kind: "menu", job: j })} />
+                                <p className="dr-meta">{j.visits} {j.visits === 1 ? "visita" : "visitas"}{j.absentAt ? ` · la última a las ${hhmm(j.absentAt, tz)}` : ""}{j.photos ? ` · ${j.photos} ${j.photos === 1 ? "foto" : "fotos"}` : ""}</p>
+                                <div className="dr-row">
+                                    <RetryButton j={j} onDone={done} onError={fail} />
+                                    <button type="button" className="dr-line" onClick={() => setOpen({ kind: "return", job: j })}>Dejar en el local</button>
+                                </div>
+                            </li>
+                        ))}
+                    </ol>
+                </section>
+            )}
 
-            {toPick.length > 0 && (
-                <section className="dr-block" aria-label="Para salir">
+            {show("deliver") && toPick.length > 0 && (
+                <section className="dr-block" aria-label="Para retirar">
                     <h2 className="dr-label"><span>{String(toPick.length).padStart(2, "0")}</span> / Para retirar del local</h2>
                     <ol className="dr-jobs">
                         {toPick.map((j) => (
-                            <li key={j.id} className="dr-job">
-                                <JobHead j={j} tz={tz} />
+                            <li key={j.id} className="dr-card">
+                                <CardHead j={j} tz={tz} dist={null} onMenu={() => setOpen({ kind: "menu", job: j })} />
                                 <Pickup j={j} checklist={f.checklist} onDone={done} onError={fail} />
                             </li>
                         ))}
@@ -263,34 +379,42 @@ export default function Driver() {
                 </section>
             )}
 
-            {route.length > 0 && (
-                <section className="dr-block" aria-label="En reparto">
-                    <h2 className="dr-label"><span>{String(route.length).padStart(2, "0")}</span> / En reparto{f.route && route.length > 1 ? " · en orden" : ""}</h2>
-                    <ol className="dr-jobs">
-                        {route.map((j, i) => <li key={j.id} className="dr-job"><OnRoute j={j} tz={tz} first={i === 0} canDefer={f.route && route.length > 1} lastPoint={() => track.last.current} onDone={done} onError={fail} /></li>)}
-                    </ol>
-                </section>
+            {tab === "accept" && !assigned.length && <p className="dr-text">No tienes pedidos esperando que los aceptes.</p>}
+            {tab === "deliver" && !toPick.length && !route.length && (
+                <p className="dr-text">{me.state.status === "available" ? "No tienes pedidos por entregar. Cuando te asignen uno suena un aviso y aparece en Por aceptar." : "Ponte disponible para que te puedan asignar pedidos."}</p>
+            )}
+            {tab === "done" && (
+                deliveredToday.length ? (
+                    <section className="dr-block" aria-label="Entregados hoy">
+                        <h2 className="dr-label"><span>{String(deliveredToday.length).padStart(2, "0")}</span> / Entregados hoy</h2>
+                        <ul className="dr-today">
+                            {deliveredToday.map((t, i) => <li key={i}><span className="dr-code">#{t.code}</span><span>{t.status === "pickup" ? "Lo retira en el local" : `Entregado${t.place ? ` · ${PLACE_SHORT[t.place] ?? t.place}` : ""}`}</span><span className="dr-dim">{hhmm(t.at, tz)}</span></li>)}
+                        </ul>
+                    </section>
+                ) : <p className="dr-text">Hoy todavía no entregaste pedidos.</p>
             )}
 
-            {!me.deliveries.length && (
-                <p className="dr-text">{me.state.status === "available" ? "Cuando el encargado te asigne un pedido suena un aviso y aparece acá. Lo aceptas en el local con tu clave." : "Ponte disponible para que el encargado te pueda asignar pedidos."}</p>
-            )}
-
-            {f.emergency && <Emergency onDone={done} onError={fail} />}
-
-            {me.today.length > 0 && (
-                <section className="dr-block" aria-label="Hoy">
-                    <h2 className="dr-label"><span>{String(me.today.length).padStart(2, "0")}</span> / Hoy</h2>
+            {/* Fallidos de hoy que ya no son suyos (los dejó en el local o se cerraron) */}
+            {tab === "failed" && failedToday.length > 0 && (
+                <section className="dr-block" aria-label="Fallidos de hoy">
+                    <h2 className="dr-label"><span>{String(failedToday.length).padStart(2, "0")}</span> / Hoy, ya no son tuyos</h2>
                     <ul className="dr-today">
-                        {me.today.map((t, i) => <li key={i}><span className="dr-code">#{t.code}</span><span>{TODAY[t.status] ?? t.status}{t.place === "door" ? " · puerta" : t.place === "reception" ? " · recepción" : ""}</span><span className="dr-dim">{hhmm(t.at, tz)}</span></li>)}
+                        {failedToday.map((t, i) => <li key={i}><span className="dr-code">#{t.code}</span><span>{TODAY[t.status] ?? t.status}</span><span className="dr-dim">{hhmm(t.at, tz)}</span></li>)}
                     </ul>
                 </section>
             )}
+            {tab === "failed" && !missed.length && !failedToday.length && <p className="dr-text">Hoy no tienes pedidos sin entregar.</p>}
 
             <footer className="dr-foot">
-                <p className="dr-meta">{me.branch.address}</p>
+                {f.emergency && <Emergency onDone={done} onError={fail} />}
                 <button type="button" className="dr-line" onClick={handleLogout}>Cerrar sesión</button>
             </footer>
+
+            {open && (
+                <JobSheet open={open} tz={tz} canDefer={f.route && open.job.status === "on_route" && route.length > 1}
+                    lastPoint={() => track.last.current} onSwitch={(kind) => setOpen({ kind, job: open.job })}
+                    onClose={() => setOpen(null)} onDone={done} onError={fail} />
+            )}
         </main>
     );
 }
@@ -304,7 +428,7 @@ function Shift({ status, onDone, onError }: { status: Me["state"]["status"]; onD
         try { await http.post("/driver/shift", { status: s }); onDone(s === "available" ? "Estás disponible." : s === "paused" ? "En pausa: no te asignan pedidos nuevos." : "Saliste del turno."); }
         catch (e) { onError(e); } finally { setBusy(false); }
     };
-    const opts: { id: Me["state"]["status"]; label: string }[] = [{ id: "available", label: "Disponible" }, { id: "paused", label: "Pausa" }, { id: "off", label: "Fuera de turno" }];
+    const opts: { id: Me["state"]["status"]; label: string }[] = [{ id: "available", label: "Disponible" }, { id: "paused", label: "Pausa" }, { id: "off", label: "Fuera" }];
     return (
         <div className="dr-shift" role="radiogroup" aria-label="Turno">
             {opts.map((o) => <button key={o.id} type="button" role="radio" aria-checked={o.id === status} disabled={busy} className={`dr-opt ${o.id === status ? "dr-opt--on" : ""}`} onClick={() => set(o.id)}>{o.label}</button>)}
@@ -312,15 +436,16 @@ function Shift({ status, onDone, onError }: { status: Me["state"]["status"]; onD
     );
 }
 
-// ─── Encabezado de un pedido ──────────────────────────────────────────────────
-function JobHead({ j, tz, extra }: { j: Job; tz: string; extra?: ReactNode }) {
+// ─── Tarjeta: código, nombre, dirección y menú ────────────────────────────────
+function CardHead({ j, dist, onMenu }: { j: Job; tz: string; dist: string | null; onMenu: () => void }) {
     return (
-        <div className="dr-job-head">
-            <p className="dr-code">#{j.code}{j.attempt > 0 ? ` · intento ${j.attempt + 1}` : ""}{j.times.pickedUpAt ? ` · salió ${hhmm(j.times.pickedUpAt, tz)}` : ""}</p>
-            <p className="dr-name">{j.customerName || "Cliente"}</p>
-            <p className="dr-address">{addressText(j)}</p>
-            {j.address?.notes && <p className="dr-warn">“{j.address.notes}”</p>}
-            {extra}
+        <div className="dr-card-head">
+            <div className="dr-card-txt">
+                <p className="dr-code">#{j.code}{j.attempt > 0 ? ` · intento ${j.attempt + 1}` : ""}{j.deferredAt ? " · al final" : ""}{dist ? <span className="dr-dist"> · {dist}</span> : null}</p>
+                <p className="dr-name">{j.customerName || "Cliente"}</p>
+                <p className="dr-address">{addressText(j)}</p>
+            </div>
+            <button type="button" className="dr-burger" aria-label={`Opciones del pedido ${j.code}`} onClick={onMenu}><span /><span /><span /></button>
         </div>
     );
 }
@@ -349,26 +474,26 @@ function Assigned({ jobs, me, onDone, onError }: { jobs: Job[]; me: Me; onDone: 
         try { const { data } = await http.post<{ accepted: number }>("/driver/accept", { ids: pick, pin: p, ...(point ? { point } : {}) }); onDone(data.accepted ? `Aceptaste ${data.accepted} ${data.accepted === 1 ? "pedido" : "pedidos"}. Retíralos del local.` : "Esos pedidos ya no estaban asignados a ti."); }
         catch (e) { onError(e); } finally { setBusy(false); }
     };
+    // Un solo bloque: los pedidos en filas cortas y abajo la clave con "Aceptar"
     return (
-        <section className="dr-block dr-block--alert" aria-label="Asignados">
-            <h2 className="dr-label"><span>{String(jobs.length).padStart(2, "0")}</span> / Te asignaron</h2>
-            <ol className="dr-jobs">
+        <section className="dr-accept" aria-label="Por aceptar">
+            <ul className="dr-acc-list">
                 {jobs.map((j) => (
-                    <li key={j.id} className="dr-job">
-                        <label className={`dr-check ${pick.includes(j.id) ? "dr-check--on" : ""}`}>
+                    <li key={j.id}>
+                        <label className={`dr-acc-row ${pick.includes(j.id) ? "dr-acc-row--on" : ""}`}>
                             <input type="checkbox" checked={pick.includes(j.id)} onChange={() => setPick((p) => (p.includes(j.id) ? p.filter((x) => x !== j.id) : [...p, j.id]))} />
                             <span className="dr-mark" aria-hidden="true" />
-                            <JobHead j={j} tz={me.branch.timezone} />
+                            <span className="dr-acc-txt"><b>#{j.code}</b> {j.customerName || "Cliente"}<span className="dr-dim"> · {j.address?.street ?? ""}</span></span>
                         </label>
                     </li>
                 ))}
-            </ol>
-            <p className="dr-meta">{me.settings.acceptRadiusM > 0 ? `Se aceptan en el local (a menos de ${me.settings.acceptRadiusM} m), con tu clave.` : "Se aceptan con tu clave."} Puedes llevar hasta {me.settings.maxActive} a la vez.</p>
+            </ul>
             {err && <p className="dr-notice" role="alert">{err}</p>}
             <div className="dr-row">
                 <PinInput id="dr-accept-pin" label="Tu clave" value={pin} onChange={setPin} max={6} />
-                <button type="button" className="dr-line dr-line--main" disabled={busy} onClick={accept}>{busy ? "Aceptando…" : `Aceptar ${pick.length || ""}`}</button>
+                <button type="button" className="dr-line dr-line--main" disabled={busy || !pick.length} onClick={accept}>{busy ? "Aceptando…" : pick.length > 1 ? `Aceptar ${pick.length}` : "Aceptar"}</button>
             </div>
+            <p className="dr-meta">{me.settings.acceptRadiusM > 0 ? "En el local, con tu clave" : "Con tu clave"} · hasta {me.settings.maxActive} a la vez</p>
         </section>
     );
 }
@@ -385,7 +510,7 @@ function Pickup({ j, checklist, onDone, onError }: { j: Job; checklist: boolean;
     };
     return (
         <>
-            {checklist ? (
+            {checklist && (
                 <fieldset className="dr-list">
                     <legend className="dr-label">Revisa lo que llevas</legend>
                     {j.lines.map((l, i) => (
@@ -396,19 +521,33 @@ function Pickup({ j, checklist, onDone, onError }: { j: Job; checklist: boolean;
                         </label>
                     ))}
                 </fieldset>
-            ) : <Lines j={j} />}
-            {j.notes && <p className="dr-warn">Nota del pedido: “{j.notes}”</p>}
+            )}
             <button type="button" className="dr-line dr-line--main dr-line--big" disabled={busy || !all} onClick={go}>{busy ? "Un momento…" : "Retirado del local"}</button>
         </>
     );
 }
 
-// ─── En reparto ───────────────────────────────────────────────────────────────
-type Mode = null | "deliver" | "absent" | "incident";
-function OnRoute({ j, tz, first, canDefer, lastPoint, onDone, onError }: { j: Job; tz: string; first: boolean; canDefer: boolean; lastPoint: () => Point | null; onDone: (m: string) => void; onError: (e: unknown) => void }) {
-    const [mode, setMode] = useState<Mode>(null);
+// ─── Hoja de cada pedido: menú, entregar, no hay nadie, incidencia, ver pedido ─
+function JobSheet({ open, tz, canDefer, lastPoint, onSwitch, onClose, onDone, onError }: {
+    open: NonNullable<Open>; tz: string; canDefer: boolean; lastPoint: () => Point | null;
+    onSwitch: (k: NonNullable<Open>["kind"]) => void; onClose: () => void; onDone: (m: string) => void; onError: (e: unknown) => void;
+}) {
+    const j = open.job;
     const [phone, setPhone] = useState<string | null>(null);
-    const [showLines, setShowLines] = useState(false);
+    const ref = useRef<HTMLDivElement>(null);
+    // Se enfoca UNA vez al abrir. Antes este efecto dependía de onClose (una función nueva en cada
+    // render) y, con la pantalla actualizándose cada pocos segundos, le robaba el foco al campo del
+    // PIN y cerraba el teclado.
+    const closeRef = useRef(onClose);
+    closeRef.current = onClose;
+    useEffect(() => {
+        const prev = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+        ref.current?.focus({ preventScroll: true });
+        const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeRef.current(); };
+        window.addEventListener("keydown", onKey);
+        return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
+    }, []);
     const call = async () => {
         try {
             const { data } = await http.post<{ phone: string }>(`/driver/deliveries/${j.id}/phone`, {});
@@ -417,35 +556,63 @@ function OnRoute({ j, tz, first, canDefer, lastPoint, onDone, onError }: { j: Jo
         } catch (e) { onError(e); }
     };
     const defer = async () => { try { await http.post(`/driver/deliveries/${j.id}/defer`, {}); onDone(`#${j.code} queda para el final.`); } catch (e) { onError(e); } };
+    const onRoute = j.status === "on_route";
+    const title = { menu: "Opciones", deliver: "Entregar", absent: "No hay nadie", incident: "Incidencia", lines: "Pedido", evidence: "Agregar foto", return: "Dejar en el local" }[open.kind];
+    const missed = j.status === "absent";
     return (
-        <div className={`dr-route ${first ? "dr-route--next" : ""}`}>
-            <JobHead j={j} tz={tz} extra={j.pinLocked ? <p className="dr-notice">PIN bloqueado: llama al local para que el encargado autorice la entrega.</p> : null} />
-            <div className="dr-actions">
-                <a className="dr-line dr-line--main" href={navUrl(j)} target="_blank" rel="noopener noreferrer">Ver Mapa ↗</a>
-                <button type="button" className="dr-line" onClick={call}>Llamar al cliente</button>
-                <button type="button" className="dr-line" onClick={() => setShowLines((s) => !s)}>{showLines ? "Ocultar pedido" : "Ver pedido"}</button>
-                {canDefer && <button type="button" className="dr-line" onClick={defer}>Dejar para el final</button>}
+        <div className="dr-sheet-wrap" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+            <div ref={ref} className="dr-sheet" role="dialog" aria-modal="true" aria-label={`${title} · pedido ${j.code}`} tabIndex={-1}>
+                <span className="dr-sheet-grip" aria-hidden="true" />
+                <header className="dr-sheet-head">
+                    <div>
+                        <p className="dr-code">#{j.code} · {title}</p>
+                        <p className="dr-sheet-name">{j.customerName || "Cliente"}</p>
+                        <p className="dr-meta">{addressText(j)}</p>
+                    </div>
+                    <button type="button" className="dr-line" onClick={onClose}>Cerrar</button>
+                </header>
+                {j.address?.notes && <p className="dr-warn">“{j.address.notes}”</p>}
+
+                {open.kind === "menu" && (
+                    <ul className="dr-menu">
+                        <li><a className="dr-menu-row" href={navUrl(j)} target="_blank" rel="noopener noreferrer">Navegar<span aria-hidden="true">↗</span></a></li>
+                        <li><button type="button" className="dr-menu-row" onClick={call}>Llamar al cliente{phone ? <span className="dr-dim">{phone}</span> : null}</button></li>
+                        <li><button type="button" className="dr-menu-row" onClick={() => onSwitch("lines")}>Ver pedido<span className="dr-dim">{j.lines.reduce((n, l) => n + l.qty, 0)} productos</span></button></li>
+                        {canDefer && !j.deferredAt && <li><button type="button" className="dr-menu-row" onClick={defer}>Dejar para el final</button></li>}
+                        {missed && <li><RetryButton j={j} row onDone={onDone} onError={onError} /></li>}
+                        {onRoute && <li><button type="button" className="dr-menu-row" onClick={() => onSwitch("absent")}>No hay nadie</button></li>}
+                        {(onRoute || missed) && <li><button type="button" className="dr-menu-row" onClick={() => onSwitch("evidence")}>Agregar foto<span className="dr-dim">{j.photos ? `${j.photos} ${j.photos === 1 ? "foto" : "fotos"}` : "respaldo"}</span></button></li>}
+                        {(onRoute || missed) && <li><button type="button" className="dr-menu-row" onClick={() => onSwitch("incident")}>Incidencia</button></li>}
+                        {(onRoute || missed) && <li><button type="button" className="dr-menu-row" onClick={() => onSwitch("return")}>Dejar en el local<span className="dr-dim">te desliga del pedido</span></button></li>}
+                    </ul>
+                )}
+                {open.kind === "lines" && (
+                    <>
+                        <Lines j={j} />
+                        {j.notes && <p className="dr-warn">Nota del pedido: “{j.notes}”</p>}
+                        <p className="dr-meta">{j.times.pickedUpAt ? `Salió a las ${hhmm(j.times.pickedUpAt, tz)}` : ""}</p>
+                        <button type="button" className="dr-line" onClick={() => onSwitch("menu")}>Volver</button>
+                    </>
+                )}
+                {open.kind === "deliver" && <DeliverForm j={j} lastPoint={lastPoint} onCancel={onClose} onDone={onDone} onError={onError} />}
+                {open.kind === "absent" && <AbsentForm j={j} lastPoint={lastPoint} onCancel={() => onSwitch("menu")} onDone={onDone} onError={onError} />}
+                {open.kind === "incident" && <IncidentForm j={j} lastPoint={lastPoint} onCancel={() => onSwitch("menu")} onDone={onDone} onError={onError} />}
+                {open.kind === "evidence" && <EvidenceForm j={j} lastPoint={lastPoint} onCancel={() => onSwitch("menu")} onDone={onDone} onError={onError} />}
+                {open.kind === "return" && <ReturnForm j={j} onCancel={() => onSwitch("menu")} onDone={onDone} onError={onError} />}
             </div>
-            {phone && <p className="dr-meta">Teléfono: <a className="dr-tel" href={`tel:${phone.replace(/[^\d+]/g, "")}`}>{phone}</a></p>}
-            {showLines && <Lines j={j} />}
-            {mode === null && (
-                <div className="dr-actions">
-                    <button type="button" className="dr-line dr-line--main dr-line--big" disabled={j.pinLocked} onClick={() => setMode("deliver")}>Entregar</button>
-                    <button type="button" className="dr-line" onClick={() => setMode("absent")}>No hay nadie</button>
-                    <button type="button" className="dr-line" onClick={() => setMode("incident")}>Incidencia</button>
-                </div>
-            )}
-            {mode === "deliver" && <DeliverForm j={j} lastPoint={lastPoint} onCancel={() => setMode(null)} onDone={(m) => { setMode(null); onDone(m); }} onError={onError} />}
-            {mode === "absent" && <AbsentForm j={j} lastPoint={lastPoint} onCancel={() => setMode(null)} onDone={(m) => { setMode(null); onDone(m); }} onError={onError} />}
-            {mode === "incident" && <IncidentForm j={j} lastPoint={lastPoint} onCancel={() => setMode(null)} onDone={(m) => { setMode(null); onDone(m); }} onError={onError} />}
         </div>
     );
 }
 
-function PinInput({ id, label, value, onChange, max }: { id: string; label: string; value: string; onChange: (v: string) => void; max: number }) {
+// type="text" a propósito: con type="password" iOS ofrece "Usar contraseña segura" y el llavero,
+// y el teclado se cierra. La clave del repartidor se tapa con -webkit-text-security; el PIN del
+// cliente queda visible para que vea lo que tipea.
+function PinInput({ id, label, value, onChange, max, mask = true }: { id: string; label: string; value: string; onChange: (v: string) => void; max: number; mask?: boolean }) {
     return (
         <label className="dr-field dr-field--pin" htmlFor={id}><span>{label}</span>
-            <input id={id} type="password" inputMode="numeric" autoComplete="off" maxLength={max} value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, max))} />
+            <input id={id} name={`${id}-${max}`} type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+                data-1p-ignore="" data-lpignore="true" data-form-type="other" enterKeyHint="done"
+                className={mask ? "dr-masked" : undefined} maxLength={max} value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, max))} />
         </label>
     );
 }
@@ -502,7 +669,7 @@ function DeliverForm({ j, lastPoint, onCancel, onDone, onError }: { j: Job; last
             <p className="dr-meta">Siempre con el PIN: el cliente te lo dice en persona o por teléfono. Tienes {j.pinLeft} intentos.</p>
             {err && <p className="dr-notice" role="alert">{err}</p>}
             <div className="dr-row">
-                <PinInput id={`dr-pin-${j.id}`} label="PIN del cliente" value={pin} onChange={setPin} max={4} />
+                <PinInput id={`dr-pin-${j.id}`} label="PIN del cliente" value={pin} onChange={setPin} max={4} mask={false} />
                 <button type="button" className="dr-line dr-line--main" disabled={busy} onClick={send}>{busy ? "Enviando…" : "Confirmar entrega"}</button>
                 <button type="button" className="dr-line" disabled={busy} onClick={onCancel}>Cancelar</button>
             </div>
@@ -520,12 +687,12 @@ function AbsentForm({ j, lastPoint, onCancel, onDone, onError }: { j: Job; lastP
             const photoId = file ? await uploadPhoto(j.id, file) : undefined;
             const point = lastPoint() ?? (await getPoint(6000));
             await http.post(`/driver/deliveries/${j.id}/absent`, { note: note.trim(), ...(photoId ? { photoId } : {}), ...(point ? { point } : {}) });
-            onDone(`#${j.code}: avisamos al cliente y al encargado. Vuelve con el pedido al local salvo que te digan otra cosa.`);
+            onDone(`#${j.code}: visita registrada y cliente avisado. Lo tienes en "Sin entregar".`);
         } catch (e) { onError(e); } finally { setBusy(false); }
     };
     return (
         <div className="dr-form">
-            <p className="dr-text">Antes, llama al cliente. Si no atiende, marca que no había nadie: le llega un email con la hora de tu visita y el encargado decide si vuelves a intentarlo o si lo pasa a buscar por el local.</p>
+            <p className="dr-text">Antes, llama al cliente. Si no atiende, marca que no había nadie: queda la visita con la hora y tu foto, y al cliente le llega un email. El pedido sigue siendo tuyo: puedes volver a intentar o, si no hay forma, dejarlo en el local.</p>
             <label className="dr-field"><span>Qué pasó (opcional)</span><input maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Toqué el timbre dos veces" /></label>
             <PhotoInput file={file} onFile={setFile} required={false} />
             <div className="dr-row">
@@ -590,5 +757,74 @@ function Emergency({ onDone, onError }: { onDone: (m: string) => void; onError: 
             <button type="button" className="dr-line dr-line--danger" disabled={busy} onClick={() => (armed ? send() : setArmed(true))}>{armed ? "Toca otra vez para avisar al local" : "Emergencia"}</button>
             <p className="dr-meta">Avisa al encargado con tu ubicación. No reemplaza al 112.</p>
         </section>
+    );
+}
+
+// ─── Sin entregar: volver a intentar, foto de respaldo y dejar en el local ────
+function RetryButton({ j, row, onDone, onError }: { j: Job; row?: boolean; onDone: (m: string) => void; onError: (e: unknown) => void }) {
+    const [busy, setBusy] = useState(false);
+    const go = async () => {
+        setBusy(true);
+        try { await http.post(`/driver/deliveries/${j.id}/retry`, {}); onDone(`#${j.code} otra vez en reparto (intento ${j.attempt + 2}).`); }
+        catch (e) { onError(e); } finally { setBusy(false); }
+    };
+    return <button type="button" className={row ? "dr-menu-row" : "dr-line dr-line--main dr-line--big"} disabled={busy} onClick={go}>{busy ? "Un momento…" : "Volver a intentar"}</button>;
+}
+
+function EvidenceForm({ j, lastPoint, onCancel, onDone, onError }: { j: Job; lastPoint: () => Point | null; onCancel: () => void; onDone: (m: string) => void; onError: (e: unknown) => void }) {
+    const [file, setFile] = useState<File | null>(null);
+    const [note, setNote] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    const send = async () => {
+        if (!file) return setErr("Saca la foto.");
+        setBusy(true); setErr("");
+        try {
+            const photoId = await uploadPhoto(j.id, file);
+            const point = lastPoint();
+            await http.post(`/driver/deliveries/${j.id}/evidence`, { photoId, note: note.trim(), ...(point ? { point } : {}) });
+            onDone("Foto guardada. La ven el cliente y el local.");
+        } catch (e) { onError(e); } finally { setBusy(false); }
+    };
+    return (
+        <div className="dr-form">
+            <p className="dr-text">Sirve de respaldo: la puerta, el timbre, el portero, el pedido. La ven el cliente y el local, y se borra a los 15 días.</p>
+            <PhotoInput file={file} onFile={setFile} required />
+            <label className="dr-field"><span>Qué muestra (opcional)</span><input maxLength={80} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Timbre sin nombre" /></label>
+            {err && <p className="dr-notice" role="alert">{err}</p>}
+            <div className="dr-row">
+                <button type="button" className="dr-line dr-line--main" disabled={busy} onClick={send}>{busy ? "Subiendo…" : "Guardar foto"}</button>
+                <button type="button" className="dr-line" disabled={busy} onClick={onCancel}>Volver</button>
+            </div>
+        </div>
+    );
+}
+
+function ReturnForm({ j, onCancel, onDone, onError }: { j: Job; onCancel: () => void; onDone: (m: string) => void; onError: (e: unknown) => void }) {
+    const [pin, setPin] = useState("");
+    const [note, setNote] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    const send = async () => {
+        if (!PIN_RE.test(pin)) return setErr("Escribe tu clave.");
+        setBusy(true); setErr("");
+        const p = pin; setPin("");
+        const point = await getPoint(8000);
+        try {
+            await http.post(`/driver/deliveries/${j.id}/return`, { pin: p, note: note.trim(), ...(point ? { point } : {}) });
+            onDone(`#${j.code} quedó en el local. Ya no es tu responsabilidad: decide la caja.`);
+        } catch (e) { onError(e); } finally { setBusy(false); }
+    };
+    return (
+        <div className="dr-form">
+            <p className="dr-text">Úsalo cuando ya no hubo forma de encontrar al cliente. Se hace en el local, con tu clave: el pedido queda a cargo de la caja y deja de ser tu responsabilidad.</p>
+            <label className="dr-field"><span>Qué pasó (opcional)</span><input maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Dos visitas, no atiende el teléfono" /></label>
+            {err && <p className="dr-notice" role="alert">{err}</p>}
+            <div className="dr-row">
+                <PinInput id={`dr-ret-${j.id}`} label="Tu clave" value={pin} onChange={setPin} max={6} />
+                <button type="button" className="dr-line dr-line--danger" disabled={busy} onClick={send}>{busy ? "Un momento…" : "Lo dejo en el local"}</button>
+                <button type="button" className="dr-line" disabled={busy} onClick={onCancel}>Volver</button>
+            </div>
+        </div>
     );
 }

@@ -151,3 +151,60 @@
 @media (prefers-reduced-motion: reduce) {
     .oo-badge--alert::after, .oo-order--new, .oo-screen { animation: none; }
 }
+
+/* ── Pestañas del panel online ─────────────────────────────────────────────── */
+.oo-tabs {
+    position: sticky; top: 0; z-index: 3; display: flex; gap: 0 clamp(16px, 2.4vw, 32px); overflow-x: auto; scrollbar-width: none;
+    margin-top: -6px; padding-top: 6px; background: var(--lc-bg, #0A1421); border-bottom: 1px solid var(--hs-line);
+}
+.oo-tabs::-webkit-scrollbar { display: none; }
+.oo-tab {
+    position: relative; flex: none; display: inline-flex; align-items: baseline; gap: 6px; min-height: 52px; padding: 0 0 10px;
+    background: none; border: 0; cursor: pointer; white-space: nowrap; color: rgba(var(--hs-fg-rgb), 0.55);
+    font: 500 clamp(17px, 1.5vw, 21px)/1 var(--hs-display); letter-spacing: -0.02em;
+}
+.oo-tab::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--hs-accent); transform: scaleX(0); transform-origin: left; transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1); }
+.oo-tab--on { color: var(--hs-fg); }
+.oo-tab--on::after { transform: scaleX(1); }
+.oo-tab-n { font: 500 14px/1 var(--hs-font); color: var(--hs-accent); font-variant-numeric: tabular-nums; }
+/* Algo para atender: titila en rojo */
+.oo-tab--alert, .oo-tab--alert .oo-tab-n { color: var(--hs-danger); }
+.oo-tab--alert { animation: oo-tab-blink 1.1s ease-in-out infinite; }
+@keyframes oo-tab-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+.oo-tab:focus-visible { outline: 2px solid var(--hs-accent); outline-offset: 2px; }
+.oo-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.oo-empty { margin: 8px 0; font: 400 16px/1.5 var(--hs-font); color: rgba(var(--hs-fg-rgb), 0.62); }
+
+/* ── Tarjeta de pedido: arriba lo esencial ─────────────────────────────────── */
+.oo-card { display: grid; gap: 10px; padding: 16px 0 14px; border-bottom: 1px solid var(--hs-line); align-content: start; }
+.oo-top { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 16px; }
+.oo-top .oo-code { grid-column: 1; }
+.oo-top-side { grid-column: 2; justify-self: end; text-align: right; }
+.oo-top .oo-name { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(20px, 1.8vw, 24px); }
+.oo-top .oo-total { grid-column: 2; justify-self: end; }
+.oo-sub { margin: 0; font: 400 15px/1.4 var(--hs-font); color: rgba(var(--hs-fg-rgb), 0.7); }
+.oo-ready--alert { color: var(--hs-warn); }
+.oo-card--pending { position: relative; padding-left: 14px; }
+.oo-card--pending::before { content: ""; position: absolute; left: 0; top: 16px; bottom: 14px; width: 2px; background: var(--hs-danger); }
+.oo-card--done .oo-name { color: rgba(var(--hs-fg-rgb), 0.8); }
+.oo-more {
+    justify-self: start; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0;
+    background: none; border: 0; cursor: pointer; color: rgba(var(--hs-fg-rgb), 0.62); font: 500 14px/1 var(--hs-font);
+}
+.oo-more span { color: var(--hs-accent); font-size: 18px; }
+.oo-more:focus-visible { outline: 2px solid var(--hs-accent); outline-offset: 2px; }
+.oo-card .oo-dispatch { border-top: 0; padding-top: 0; }
+.oo-list--grid > .oo-card { padding: 16px 18px 14px; }
+.oo-list--grid > .oo-card--pending { padding-left: 22px; }
+.oo-list--grid > .oo-card--pending::before { top: 0; bottom: 0; }
+@media (prefers-reduced-motion: reduce) { .oo-tab--alert { animation: none; } .oo-tab::after { transition: none; } }
+.oo-card.oo-order--attention { padding-left: 16px; }
+.oo-list--grid > .oo-card.oo-order--attention { padding-left: 22px; }
+.oo-dispatch > .hs-line, .oo-dispatch .oo-form + .hs-line { justify-self: start; }
+.oo-absent { display: flex; flex-wrap: wrap; align-items: end; gap: 4px 22px; }
+.oo-absent > .hs-text { flex-basis: 100%; }
+.oo-absent > .oo-form { flex-basis: 100%; }
+.oo-nosignal { color: var(--hs-warn); }
+.oo-returned { display: grid; gap: 8px; }
+.oo-returned > .hs-label { margin: 6px 0 0; }
+.oo-returned > .hs-line { justify-self: start; }

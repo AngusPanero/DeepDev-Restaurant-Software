@@ -21,6 +21,9 @@ import {
 // "Pedidos online": los cobros de los pedidos web aceptados (Retiro / Envío #CÓDIGO).
 // Buscador: por código de pedido online, mesa o nombre de quien cobró / abrió la
 // mesa. Filtra en este equipo lo que ya trajo el día (no le pide nada nuevo al back).
+// En el detalle de un envío se ve el registro del reparto (quién, cuándo, dónde,
+// con PIN o autorizado) y sus fotos mientras existan (se borran a los 15 días),
+// para tener respaldo ante un reclamo.
 // ─────────────────────────────────────────────────────────────────────────────
 interface Totals { count: number; amountCents: number; tipCents: number; refundedCents: number }
 // Descuentos del club del día (cupones y puntos): solo si el restaurante tiene el módulo
@@ -405,10 +408,84 @@ function SaleDetailSheet({ keys, query, onClose, onError }: {
                                 ))}
                             </ul>
                         </section>
+                        {query.session && isOnlineLabel(s.tableLabel) && <DeliveryRecord keys={keys} orderId={query.session} />}
                         <div className="lc-qr-actions"><button type="button" className="lc-line lc-line--main" onClick={onClose}>Cerrar</button></div>
                     </>
                 )}
             </div>
         </Sheet>
+    );
+}
+
+// ─── Registro del reparto de un envío (para reclamos) ─────────────────────────
+interface DeliveryRec {
+    code: string;
+    delivery: {
+        id: string; status: string; attempt: number; driver: { id: string; name: string } | null;
+        times: { assignedAt?: string; pickedUpAt?: string; absentAt?: string; deliveredAt?: string };
+        place: string | null; receiverName: string; authorizedBy: string | null; pinAttempts: number;
+        absent: { at: string; note: string } | null;
+        visits?: { at: string; note: string }[]; returned?: { at: string; by: string; note: string } | null;
+        incidents: { id: string; kind: string; note: string; at: string }[];
+        photos: { kind: "delivery" | "absent" | "incident"; id: string | null; label: string; at: string; expiresAt: string }[];
+    };
+}
+const DLV_STATUS: Record<string, string> = { waiting: "Sin repartidor", assigned: "Asignado", accepted: "Aceptado", on_route: "En reparto", absent: "No había nadie", returned: "Devuelto al local", pickup: "Retira en el local", delivered: "Entregado", failed: "No entregado", cancelled: "Cancelado" };
+const DLV_PLACE: Record<string, string> = { hand: "en mano", reception: "en recepción", door: "en la puerta", other: "a otra persona", local: "en el local" };
+const DLV_INC: Record<string, string> = { no_responde: "El cliente no responde", direccion: "Dirección incorrecta", danado: "Pedido dañado", otro: "Otro", emergencia: "Emergencia" };
+function DeliveryRecord({ keys, orderId }: { keys: CryptoKeyPair; orderId: string }) {
+    const [rec, setRec] = useState<DeliveryRec | null>(null);
+    const [img, setImg] = useState<{ key: string; url: string } | null>(null);
+    const [err, setErr] = useState<string | null>(null);
+    useEffect(() => {
+        let alive = true;
+        // 404 = retiro en el local o restaurante sin reparto: no se muestra nada
+        signedFetch<DeliveryRec>(keys, "GET", `/device/delivery/by-order/${encodeURIComponent(orderId)}`).then((r) => { if (alive) setRec(r); }).catch(() => {});
+        return () => { alive = false; };
+    }, [keys, orderId]);
+    if (!rec) return null;
+    const d = rec.delivery;
+    const show = async (p: DeliveryRec["delivery"]["photos"][number]) => {
+        const key = `${p.kind}:${p.id ?? ""}`;
+        if (img?.key === key) return setImg(null);
+        setErr(null);
+        try {
+            const r = await signedFetch<{ dataUrl: string }>(keys, "GET", `/device/delivery/${d.id}/photo?kind=${p.kind}${p.id ? `&incident=${p.id}` : ""}`);
+            if (/^data:image\/(jpeg|png|webp);base64,/.test(r.dataUrl)) setImg({ key, url: r.dataUrl });
+        } catch (e) { setErr(e instanceof DeviceError && e.code === "PHOTO_GONE" ? "La foto ya se borró (se guardan 15 días)." : messageFor(e)); }
+    };
+    return (
+        <section className="lc-sd-block" aria-label="Reparto">
+            <p className="lc-tp-label">Reparto</p>
+            <ul className="lc-sd-lines">
+                <li><span>Estado</span><span>{DLV_STATUS[d.status] ?? d.status}{d.attempt > 0 ? ` · intento ${d.attempt + 1}` : ""}</span></li>
+                {d.driver && <li><span>Repartidor</span><span>{d.driver.name}</span></li>}
+                {d.times.pickedUpAt && <li><span>Salió del local</span><span>{hhmm(d.times.pickedUpAt)}</span></li>}
+                {(d.visits?.length ? d.visits : d.absent ? [d.absent] : []).map((v, n) => <li key={`v${n}`} className="lc-sd-warn"><span>Visita {n + 1} · no había nadie{v.note ? ` · “${v.note}”` : ""}</span><span>{hhmm(v.at)}</span></li>)}
+                {d.returned && <li className="lc-sd-warn"><span>Lo dejó en el local {d.returned.by}{d.returned.note ? ` · “${d.returned.note}”` : ""}</span><span>{hhmm(d.returned.at)}</span></li>}
+                {d.incidents.map((i) => <li key={i.id} className="lc-sd-warn"><span>{DLV_INC[i.kind] ?? i.kind}{i.note ? ` · “${i.note}”` : ""}</span><span>{hhmm(i.at)}</span></li>)}
+                {d.times.deliveredAt && (
+                    <li className="lc-sd-strong">
+                        <span>Entregado {DLV_PLACE[d.place ?? ""] ?? ""}{d.place === "other" && d.receiverName ? ` (${d.receiverName})` : ""} · {d.place === "local" ? `lo entregó ${d.authorizedBy ?? "la caja"} (firma, sin PIN del cliente)` : d.authorizedBy ? `sin PIN, autorizó ${d.authorizedBy}` : "con el PIN del cliente"}</span>
+                        <span>{hhmm(d.times.deliveredAt)}</span>
+                    </li>
+                )}
+            </ul>
+            {d.photos.length > 0 ? (
+                <ul className="lc-sd-lines">
+                    {d.photos.map((p) => {
+                        const key = `${p.kind}:${p.id ?? ""}`;
+                        return (
+                            <li key={key} className="lc-sd-photo">
+                                <button type="button" className="lc-tp-act" onClick={() => show(p)}>{img?.key === key ? "Ocultar" : "Ver"} · {p.label}</button>
+                                <span className="lc-meta">hasta {new Date(p.expiresAt).toLocaleDateString("es-ES")}</span>
+                                {img?.key === key && <img src={img.url} alt={p.label} className="lc-sd-img" />}
+                            </li>
+                        );
+                    })}
+                </ul>
+            ) : <p className="lc-meta">Sin fotos (o ya se borraron: se guardan 15 días).</p>}
+            {err && <p className="lc-notice" role="alert">{err}</p>}
+        </section>
     );
 }

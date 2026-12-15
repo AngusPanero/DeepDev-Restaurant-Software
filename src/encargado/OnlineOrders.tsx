@@ -41,15 +41,17 @@ export interface DeskOrder {
     dispatch: Dispatch | null;
 }
 // Reparto de un envío (solo si el restaurante tiene repartidores)
-type DispatchStatus = "waiting" | "assigned" | "accepted" | "on_route" | "absent" | "pickup" | "delivered" | "failed" | "cancelled";
+type DispatchStatus = "waiting" | "assigned" | "accepted" | "on_route" | "absent" | "returned" | "pickup" | "delivered" | "failed" | "cancelled";
 interface Dispatch {
     id: string; status: DispatchStatus; attempt: number; driver: { id: string; name: string } | null;
     times: { assignedAt?: string; acceptedAt?: string; pickedUpAt?: string; absentAt?: string; deliveredAt?: string };
     pinLocked: boolean; pinAttempts: number; place: "hand" | "reception" | "door" | "other" | "local" | null; receiverName: string; authorizedBy: string | null;
     absent: { at: string; note: string; hasPhoto: boolean } | null; hasPhoto: boolean;
     incidents: { id: string; kind: string; note: string; at: string; seen: boolean; hasPhoto: boolean }[];
+    visits?: { at: string; note: string }[]; returned?: { at: string; by: string; note: string } | null;
+    photos?: { kind: string; id: string | null; label: string; at: string; expiresAt: string }[];
 }
-interface DriverRow { id: string; name: string; status: "available" | "paused" | "off"; lastSeenAt: string | null; active: number; onRoute: number; emergency: { at: string; point: { lat: number; lng: number } | null } | null }
+interface DriverRow { id: string; name: string; status: "available" | "paused" | "off"; lastSeenAt: string | null; online?: boolean; active: number; onRoute: number; emergency: { at: string; point: { lat: number; lng: number } | null } | null }
 interface DeskData { currency: string; timezone: string; defaultReadyMin: number; paused: { until: string; reason: string } | null; enabled: boolean; delivery: boolean; open: DeskOrder[]; done: DeskOrder[] }
 interface Count { pending: number; active: number; attention?: number; nextDeadline: string | null }
 
@@ -75,6 +77,7 @@ const deskMessage = (e: unknown): string => {
             case "VALIDATION_ERROR": return "Revisa los datos (motivo, productos que faltan o la clave).";
             case "USE_DELIVERY": return "Este envío lo cierra el repartidor con el PIN del cliente (o el encargado desde el reparto).";
             case "DRIVER_NOT_AVAILABLE": return "Ese repartidor no está disponible (en pausa o fuera de turno).";
+            case "DRIVER_OFFLINE": return "Ese repartidor no tiene señal hace más de 3 minutos. Asigná a otro o esperá a que vuelva.";
             case "DRIVER_FULL": return `Ese repartidor ya lleva el máximo de pedidos (${Number(e.data.maxActive) || "?"}).`;
             case "DRIVER_NOT_FOUND": return "Ese repartidor no es de este local.";
             case "DELIVERY_CHANGED": return "El reparto cambió mientras tanto. Se actualizó la lista.";
@@ -191,7 +194,9 @@ export function OnlineDesk({ keys, canAssign, onChanged, soundReady, onEnableSou
     const [ok, setOk] = useState<string | null>(null);
     const [now, setNow] = useState(Date.now());
     const [open, setOpen] = useState<{ id: string; mode: "accept" | "reject" } | null>(null);
-    const [tab, setTab] = useState<"open" | "done">("open");
+    const [tab, setTab] = useState<DeskTab>(readTab);
+    const pickTab = (t: DeskTab) => { setTab(t); try { localStorage.setItem(TAB_KEY, t); } catch { /* modo privado */ } };
+    const [expanded, setExpanded] = useState<Set<string>>(new Set());
     const known = useRef<Set<string>>(new Set());
     const [fresh, setFresh] = useState<Set<string>>(new Set());
     const [query, setQuery] = useState("");
@@ -225,125 +230,157 @@ export function OnlineDesk({ keys, canAssign, onChanged, soundReady, onEnableSou
     const q = norm(query);
     const match = (o: DeskOrder) => !q || norm(o.code).includes(q) || norm(o.customer.name).includes(q);
     const allPending = data.open.filter((o) => o.status === "pending" || o.status === "accepting");
-    const pending = allPending.filter(match);
-    const working = data.open.filter((o) => (o.status === "accepted" || o.status === "ready") && match(o));
-    const doneList = data.done.filter(match);
+    const working = data.open.filter((o) => o.status === "accepted" || o.status === "ready");
+    // Un envío que pasó a "lo retira el cliente en el local" se atiende en Para retirar
+    const toLocal = (o: DeskOrder) => o.channel === "retiro" || o.dispatch?.status === "pickup";
+    const pickups = working.filter(toLocal);
+    const sends = working.filter((o) => !toLocal(o));
+    const listOf: Record<DeskTab, DeskOrder[]> = { new: allPending, pickup: pickups, delivery: sends, drivers: [], done: data.done };
+    const shown = listOf[tab].filter(match);
     const listClass = `oo-list ${view === "grid" ? "oo-list--grid" : ""}`;
     const dispatchProps = { keys, canAssign, tz: data.timezone, drivers, onDone: done, onError: fail };
+    const tz = data.timezone;
+    // Envíos que piden algo: sin repartidor, no había nadie, devuelto, PIN bloqueado o incidencia
+    const sendAlerts = sends.filter((o) => !o.dispatch || o.dispatch.status === "waiting" || needsAttention(o.dispatch)).length;
+    const sos = drivers?.drivers.filter((d) => d.emergency).length ?? 0;
+    const tabs: [DeskTab, string, number, boolean][] = [
+        ["new", "Nuevos", allPending.length, allPending.length > 0],
+        ["delivery", "Envíos", sends.length, sendAlerts > 0],
+        ["pickup", "Para retirar", pickups.length, false],
+        ...(data.delivery ? [["drivers", "Repartidores", drivers?.drivers.length ?? 0, sos > 0] as [DeskTab, string, number, boolean]] : []),
+        ["done", "Terminados", data.done.length, false],
+    ];
+    const toggle = (id: string) => setExpanded((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+    const readyAct = (o: DeskOrder) => <Act label={o.channel === "delivery" ? "Listo para salir" : "Listo para recoger"} main onRun={async () => { try { await post(`/device/online/orders/${o.id}/ready`, {}); done(`#${o.code} listo. Se avisó al cliente por email.`); } catch (e) { fail(e); } }} />;
+    const completeAct = (o: DeskOrder) => <Act label="Entregado" onRun={async () => { try { await post(`/device/online/orders/${o.id}/complete`, {}); done(`#${o.code} entregado.`); } catch (e) { fail(e); } }} />;
 
     return (
         <section className="hs oo" aria-label="Pedidos online">
-            <header className="hs-head">
-                <div>
-                    <h2 className="hs-title">Pedidos online</h2>
-                    <p className="hs-meta">{allPending.length ? `${allPending.length} sin responder · ` : ""}{data.open.length - allPending.length} en curso</p>
-                </div>
-                <nav className="hs-tabs" aria-label="Pedidos">
-                    <button type="button" className={`hs-tab ${tab === "open" ? "hs-tab--on" : ""}`} onClick={() => setTab("open")}>En curso</button>
-                    <button type="button" className={`hs-tab ${tab === "done" ? "hs-tab--on" : ""}`} onClick={() => setTab("done")}>Terminados hoy</button>
-                </nav>
-            </header>
+            {/* Pestañas + buscador + vista: una sola franja */}
+            <nav className="oo-tabs" aria-label="Pedidos">
+                {tabs.map(([id, label, n, alert]) => (
+                    <button key={id} type="button" aria-pressed={tab === id} className={`oo-tab ${tab === id ? "oo-tab--on" : ""} ${alert ? "oo-tab--alert" : ""}`} onClick={() => pickTab(id)}>
+                        {label}{n > 0 && <span className="oo-tab-n">{n}</span>}
+                    </button>
+                ))}
+            </nav>
             <div className="oo-tools">
-                <label className="hs-field oo-search"><span>Buscar por cliente o código</span>
-                    <input type="search" value={query} onChange={(e) => setQuery(e.target.value.slice(0, 60))} placeholder="Laura o 4F2K" autoComplete="off" enterKeyHint="search" />
+                <label className="hs-field oo-search"><span className="oo-sr">Buscar por cliente o código</span>
+                    <input type="search" value={query} onChange={(e) => setQuery(e.target.value.slice(0, 60))} placeholder="Buscar cliente o código" autoComplete="off" enterKeyHint="search" />
                 </label>
                 <div className="oo-view" role="radiogroup" aria-label="Vista">
                     <button type="button" role="radio" aria-checked={view === "list"} className={`oo-min ${view === "list" ? "oo-min--on" : ""}`} onClick={() => pickView("list")}>Lista</button>
                     <button type="button" role="radio" aria-checked={view === "grid"} className={`oo-min ${view === "grid" ? "oo-min--on" : ""}`} onClick={() => pickView("grid")}>Cuadros</button>
                 </div>
             </div>
-            {data.delivery && drivers && <Drivers keys={keys} data={drivers} tz={data.timezone} onDone={done} onError={fail} />}
             {!soundReady && allPending.length > 0 && (
                 <p className="oo-sound"><span>El navegador no deja sonar la alarma todavía.</span><button type="button" className="hs-line hs-line--main" onClick={onEnableSound}>Activar sonido</button></p>
             )}
             {error && <p className="hs-notice" role="alert">{error}</p>}
             {ok && <p className="hs-ok" role="status">{ok}</p>}
             {!data.enabled && <p className="hs-meta">Los pedidos online están apagados en este local (el dueño los activa en Locales → Pedidos online).</p>}
-            <Pause keys={keys} paused={data.paused} timezone={data.timezone} onDone={(m) => done(m)} onError={fail} />
 
-            {tab === "open" ? (
+            {tab === "new" && <Pause keys={keys} paused={data.paused} timezone={tz} onDone={(m) => done(m)} onError={fail} />}
+            {tab === "drivers" && (drivers ? <Drivers keys={keys} data={drivers} tz={tz} onDone={done} onError={fail} /> : <p className="hs-meta">Cargando repartidores…</p>)}
+
+            {tab !== "drivers" && (
                 <>
-                    {!data.open.length && <p className="hs-meta">No hay pedidos online en curso. Cuando entre uno, suena la alarma hasta que lo aceptes o lo rechaces.</p>}
-                    {data.open.length > 0 && q && !pending.length && !working.length && <p className="hs-meta">Ningún pedido en curso coincide con “{query.trim()}”.</p>}
-                    {pending.length > 0 && <h3 className="hs-label">Sin responder</h3>}
+                    {!listOf[tab].length && <p className="oo-empty">{EMPTY[tab]}</p>}
+                    {listOf[tab].length > 0 && q && !shown.length && <p className="oo-empty">Ningún pedido de esta pestaña coincide con “{query.trim()}”.</p>}
                     <ul className={listClass}>
-                        {pending.map((o) => {
-                            const left = o.acceptBy ? Math.max(0, Math.round((new Date(o.acceptBy).getTime() - now) / 1000)) : 0;
+                        {shown.map((o) => {
                             const isOpen = open?.id === o.id;
+                            const more = expanded.has(o.id);
+                            if (tab === "new") {
+                                // Nuevos: se ve todo lo que hace falta para decidir
+                                const left = o.acceptBy ? Math.max(0, Math.round((new Date(o.acceptBy).getTime() - now) / 1000)) : 0;
+                                return (
+                                    <li key={o.id} className={`oo-card oo-card--pending ${fresh.has(o.id) ? "oo-order--new" : ""}`} onAnimationEnd={() => setFresh((f) => { const n = new Set(f); n.delete(o.id); return n; })}>
+                                        <CardTop o={o} tz={tz} status={<span className={`oo-left ${left < 120 ? "oo-left--late" : ""}`} aria-label={`Quedan ${leftText(left)} para responder`}>{o.status === "accepting" ? "Cobrando…" : leftText(left)}</span>} />
+                                        <OrderBody o={o} />
+                                        {o.status === "pending" && !isOpen && (
+                                            <div className="hs-row">
+                                                <button type="button" className="hs-line hs-line--main" onClick={() => { setOpen({ id: o.id, mode: "accept" }); setError(null); }}>Aceptar y cobrar</button>
+                                                <button type="button" className="hs-line hs-line--danger" onClick={() => { setOpen({ id: o.id, mode: "reject" }); setError(null); }}>Rechazar</button>
+                                            </div>
+                                        )}
+                                        {isOpen && open.mode === "accept" && <AcceptForm o={o} defaultMin={data.defaultReadyMin} onCancel={() => setOpen(null)}
+                                            onSubmit={async (readyMinutes, pin) => { try { await post(`/device/online/orders/${o.id}/accept`, { readyMinutes, pin }); done(`Pedido #${o.code} aceptado: se cobraron ${money(o.totalCents, o.currency)} y salió a cocina.`); } catch (e) { fail(e); } }} />}
+                                        {isOpen && open.mode === "reject" && <RejectForm o={o} onCancel={() => setOpen(null)}
+                                            onSubmit={async (body) => { try { await post(`/device/online/orders/${o.id}/reject`, body); done(`Pedido #${o.code} rechazado. No se cobró y el cliente recibió el motivo.`); } catch (e) { fail(e); } }} />}
+                                    </li>
+                                );
+                            }
+                            if (tab === "done") {
+                                const failed = o.dispatch?.status === "failed";
+                                return (
+                                    <li key={o.id} className="oo-card oo-card--done">
+                                        <CardTop o={o} tz={tz} status={<span className={`oo-st oo-st--${failed ? "rejected" : o.status}`}>{failed ? "No entregado" : o.status === "completed" ? "Entregado" : o.status === "review" ? "Pago en revisión" : o.status === "expired" ? "Sin respuesta" : "Rechazado"}</span>} />
+                                        {o.reason && <p className="oo-sub">{REASONS.find((r) => r.code === o.reason!.code)?.label ?? (o.reason.code === "sin_respuesta" ? "Nadie respondió a tiempo" : o.reason.code === "pago" ? "La autorización del pago venció" : "Rechazado")}{o.reason.text ? ` · “${o.reason.text}”` : ""}{o.reason.unavailable.length ? ` · faltaba: ${o.reason.unavailable.map((u) => u.name).join(", ")}` : ""}{o.decision?.by ? ` · ${o.decision.by}` : ""}</p>}
+                                        <MoreToggle open={more} onClick={() => toggle(o.id)} />
+                                        {more && <OrderBody o={o} />}
+                                        {more && o.dispatch && <DispatchPanel o={o} d={o.dispatch} {...dispatchProps} />}
+                                    </li>
+                                );
+                            }
+                            // Para retirar / Envíos: lo justo a la vista, el resto en "Ver detalle"
+                            const d = o.dispatch;
+                            const byDriver = !!d && !["delivered", "failed", "cancelled"].includes(d.status);
+                            const status = d?.status === "pickup" ? (o.status === "ready" ? "Listo para recoger" : "En cocina · lo retira") : d && byDriver ? DISPATCH_SHORT[d.status] : o.status === "ready" ? (o.channel === "delivery" ? "Listo para salir" : "Listo para recoger") : o.readyAt ? `Listo ${hhmm(o.readyAt, tz)}` : "En cocina";
                             return (
-                                <li key={o.id} className={`oo-order oo-order--pending ${fresh.has(o.id) ? "oo-order--new" : ""}`} onAnimationEnd={() => setFresh((f) => { const n = new Set(f); n.delete(o.id); return n; })}>
-                                    <OrderHead o={o} tz={data.timezone} right={
-                                        <span className={`oo-left ${left < 120 ? "oo-left--late" : ""}`} aria-label={`Quedan ${leftText(left)} para responder`}>{o.status === "accepting" ? "Cobrando…" : leftText(left)}</span>
-                                    } />
-                                    <OrderBody o={o} />
-                                    {o.status === "pending" && !isOpen && (
-                                        <div className="hs-row">
-                                            <button type="button" className="hs-line hs-line--main" onClick={() => { setOpen({ id: o.id, mode: "accept" }); setError(null); }}>Aceptar y cobrar</button>
-                                            <button type="button" className="hs-line hs-line--danger" onClick={() => { setOpen({ id: o.id, mode: "reject" }); setError(null); }}>Rechazar</button>
-                                        </div>
-                                    )}
-                                    {isOpen && open.mode === "accept" && <AcceptForm o={o} defaultMin={data.defaultReadyMin} onCancel={() => setOpen(null)}
-                                        onSubmit={async (readyMinutes, pin) => { try { await post(`/device/online/orders/${o.id}/accept`, { readyMinutes, pin }); done(`Pedido #${o.code} aceptado: se cobraron ${money(o.totalCents, o.currency)} y salió a cocina.`); } catch (e) { fail(e); } }} />}
-                                    {isOpen && open.mode === "reject" && <RejectForm o={o} onCancel={() => setOpen(null)}
-                                        onSubmit={async (body) => { try { await post(`/device/online/orders/${o.id}/reject`, body); done(`Pedido #${o.code} rechazado. No se cobró y el cliente recibió el motivo.`); } catch (e) { fail(e); } }} />}
-                                </li>
-                            );
-                        })}
-                    </ul>
-                    {working.length > 0 && <h3 className="hs-label">En preparación</h3>}
-                    <ul className={listClass}>
-                        {working.map((o) => {
-                            // Con reparto en curso, el envío lo cierra el repartidor (PIN) o el encargado desde el reparto
-                            const byDriver = !!o.dispatch && !["delivered", "failed", "cancelled"].includes(o.dispatch.status);
-                            return (
-                                <li key={o.id} className={`oo-order ${o.dispatch && needsAttention(o.dispatch) ? "oo-order--attention" : ""}`}>
-                                    <OrderHead o={o} tz={data.timezone} right={<span className="oo-ready">{o.dispatch && byDriver ? DISPATCH_SHORT[o.dispatch.status] : o.status === "ready" ? (o.channel === "delivery" ? "Listo para salir" : "Listo para recoger") : o.readyAt ? `Para las ${hhmm(o.readyAt, data.timezone)}` : ""}</span>} />
-                                    <OrderBody o={o} />
-                                    {o.kitchen && o.kitchen.total > 0 && <p className="hs-meta">Cocina: {o.kitchen.ready} de {o.kitchen.total} listos{o.kitchen.missing ? ` · ${o.kitchen.missing} sin stock` : ""}</p>}
-                                    {o.dispatch && <DispatchPanel o={o} d={o.dispatch} {...dispatchProps} />}
+                                <li key={o.id} className={`oo-card ${d && (needsAttention(d) || d.status === "waiting") ? "oo-order--attention" : ""}`}>
+                                    <CardTop o={o} tz={tz} status={<span className={`oo-ready ${d && needsAttention(d) ? "oo-ready--alert" : ""}`}>{status}</span>} />
+                                    <p className="oo-sub">
+                                        {o.lines.filter((l) => !(l.kind === "item" && l.set)).reduce((n, l) => n + l.qty, 0)} productos
+                                        {o.kitchen && o.kitchen.total > 0 && <> · cocina {o.kitchen.ready}/{o.kitchen.total}{o.kitchen.missing ? ` · ${o.kitchen.missing} sin stock` : ""}</>}
+                                        {o.delivery && <> · {o.delivery.street}{o.delivery.geo?.distanceKm != null ? ` · ${o.delivery.geo.distanceKm.toLocaleString("es-ES", { maximumFractionDigits: 1 })} km` : ""}</>}
+                                    </p>
+                                    {d && <DispatchPanel o={o} d={d} compact={!more} {...dispatchProps} />}
+                                    {d?.status === "pickup" && o.status === "accepted" && <div className="hs-row">{readyAct(o)}</div>}
                                     {!byDriver && (
                                         <div className="hs-row">
-                                            {o.status === "accepted" && !o.dispatch && <Act label={o.channel === "delivery" ? "Listo para salir" : "Listo para recoger"} main onRun={async () => { try { await post(`/device/online/orders/${o.id}/ready`, {}); done(`#${o.code} listo. Se avisó al cliente por email.`); } catch (e) { fail(e); } }} />}
-                                            <Act label="Entregado" onRun={async () => { try { await post(`/device/online/orders/${o.id}/complete`, {}); done(`#${o.code} entregado.`); } catch (e) { fail(e); } }} />
+                                            {o.status === "accepted" && (!d || d.status === "pickup") && readyAct(o)}
+                                            {completeAct(o)}
                                         </div>
                                     )}
+                                    <MoreToggle open={more} onClick={() => toggle(o.id)} />
+                                    {more && <OrderBody o={o} />}
                                 </li>
                             );
                         })}
                     </ul>
                 </>
-            ) : (
-                <ul className={listClass}>
-                    {!data.done.length && <li className="hs-meta">Todavía no hay pedidos terminados hoy.</li>}
-                    {data.done.length > 0 && q && !doneList.length && <li className="hs-meta">Ningún pedido terminado coincide con “{query.trim()}”.</li>}
-                    {doneList.map((o) => (
-                        <li key={o.id} className="oo-order oo-order--done">
-                            <OrderHead o={o} tz={data.timezone} right={<span className={`oo-st oo-st--${o.dispatch?.status === "failed" ? "rejected" : o.status}`}>{o.dispatch?.status === "failed" ? "No entregado" : o.status === "completed" ? "Entregado" : o.status === "review" ? "Pago en revisión" : o.status === "expired" ? "Sin respuesta" : "Rechazado"}</span>} />
-                            {o.dispatch && <DispatchPanel o={o} d={o.dispatch} {...dispatchProps} />}
-                            {o.reason && <p className="hs-meta">{REASONS.find((r) => r.code === o.reason!.code)?.label ?? (o.reason.code === "sin_respuesta" ? "Nadie respondió a tiempo" : o.reason.code === "pago" ? "La autorización del pago venció" : "Rechazado")}{o.reason.text ? ` · “${o.reason.text}”` : ""}{o.reason.unavailable.length ? ` · faltaba: ${o.reason.unavailable.map((u) => u.name).join(", ")}` : ""}{o.decision?.by ? ` · ${o.decision.by}` : ""}</p>}
-                        </li>
-                    ))}
-                </ul>
             )}
-            <p className="hs-meta">Al aceptar se cobra la tarjeta y la comanda sale a cocina y barra. Si nadie responde en {data.open[0]?.timeoutMin ?? "unos"} minutos, el pedido se rechaza solo y no se cobra. Las devoluciones de un pedido ya cobrado se hacen desde Cobros, como las de mesa.</p>
+            {tab === "new" && <p className="hs-meta">Al aceptar se cobra la tarjeta y la comanda sale a cocina y barra. Si nadie responde en {data.open[0]?.timeoutMin ?? "unos"} minutos, el pedido se rechaza solo y no se cobra. Las devoluciones se hacen desde Cobros.</p>}
         </section>
     );
 }
 
-function OrderHead({ o, tz, right }: { o: DeskOrder; tz: string; right: ReactNode }) {
+type DeskTab = "new" | "pickup" | "delivery" | "drivers" | "done";
+const TAB_KEY = "dd_online_tab";
+const readTab = (): DeskTab => { try { const v = localStorage.getItem(TAB_KEY); return v === "pickup" || v === "delivery" || v === "drivers" || v === "done" ? v : "new"; } catch { return "new"; } };
+const EMPTY: Record<DeskTab, string> = {
+    new: "No hay pedidos nuevos. Cuando entre uno, suena la alarma hasta que lo aceptes o lo rechaces.",
+    pickup: "No hay pedidos para retirar en curso.",
+    delivery: "No hay envíos en curso.",
+    drivers: "",
+    done: "Todavía no hay pedidos terminados hoy.",
+};
+// Encabezado de cada tarjeta: código, hora, nombre, estado y total
+function CardTop({ o, tz, status }: { o: DeskOrder; tz: string; status: ReactNode }) {
     return (
-        <div className="oo-head">
-            <div className="oo-head-main">
-                <p className="oo-code"><span>#{o.code}</span> {o.channel === "delivery" ? "Envío" : "Recoger"} · {hhmm(o.createdAt, tz)}</p>
-                <p className="oo-name">{o.customer.name}{o.customer.member && <span className="oo-member"> · socio del club</span>}</p>
-            </div>
-            <div className="oo-head-side">
-                {right}
-                <span className="oo-total">{money(o.totalCents, o.currency)}</span>
-            </div>
+        <div className="oo-top">
+            <p className="oo-code"><span>#{o.code}</span> {o.channel === "delivery" ? (o.dispatch?.status === "pickup" ? "Envío · lo retira en el local" : "Envío") : "Retiro"} · {hhmm(o.createdAt, tz)}</p>
+            <div className="oo-top-side">{status}</div>
+            <p className="oo-name">{o.customer.name}{o.customer.member && <span className="oo-member"> · socio</span>}</p>
+            <span className="oo-total">{money(o.totalCents, o.currency)}</span>
         </div>
     );
 }
+function MoreToggle({ open, onClick }: { open: boolean; onClick: () => void }) {
+    return <button type="button" className="oo-more" aria-expanded={open} onClick={onClick}>{open ? "Ocultar detalle" : "Ver detalle"}<span aria-hidden="true">{open ? "−" : "+"}</span></button>;
+}
+
 function OrderBody({ o }: { o: DeskOrder }) {
     return (
         <div className="oo-body">
@@ -532,11 +569,11 @@ function Pause({ keys, paused, timezone, onDone, onError }: { keys: CryptoKeyPai
 // ═════════════════════════════════════════════════════════════════════════════
 const DISPATCH_SHORT: Record<DispatchStatus, string> = {
     waiting: "Sin repartidor", assigned: "Asignado", accepted: "Por retirar", on_route: "En reparto",
-    absent: "No había nadie", pickup: "Retira en el local", delivered: "Entregado", failed: "No entregado", cancelled: "Cancelado",
+    absent: "No había nadie", returned: "Devuelto al local", pickup: "Retira en el local", delivered: "Entregado", failed: "No entregado", cancelled: "Cancelado",
 };
 const PLACE_TEXT: Record<string, string> = { hand: "en mano", reception: "en recepción", door: "en la puerta", other: "a otra persona", local: "en el local" };
 const INCIDENT_TEXT: Record<string, string> = { no_responde: "El cliente no responde", direccion: "Dirección incorrecta", danado: "Pedido dañado", otro: "Otro" };
-const needsAttention = (d: Dispatch) => d.status === "absent" || d.pinLocked || d.incidents.some((i) => !i.seen);
+const needsAttention = (d: Dispatch) => d.status === "absent" || d.status === "returned" || d.pinLocked || d.incidents.some((i) => !i.seen);
 type DispatchCtx = { keys: CryptoKeyPair; canAssign: boolean; tz: string; drivers: { maxActive: number; drivers: DriverRow[] } | null; onDone: (m: string) => void; onError: (e: unknown) => void };
 
 // Repartidores del local: turno, cuántos lleva y emergencias
@@ -547,7 +584,7 @@ function Drivers({ keys, data, tz, onDone, onError }: { keys: CryptoKeyPair; dat
             {data.drivers.map((d) => (
                 <div key={d.id} className={`oo-driver ${d.emergency ? "oo-driver--sos" : ""}`}>
                     <p className="oo-driver-name">{d.name}</p>
-                    <p className="hs-meta">{d.status === "available" ? "Disponible" : d.status === "paused" ? "En pausa" : "Fuera de turno"} · {d.active}/{data.maxActive}{d.onRoute ? ` · ${d.onRoute} en reparto` : ""}</p>
+                    <p className="hs-meta">{d.status === "available" ? "Disponible" : d.status === "paused" ? "En pausa" : "Fuera de turno"}{d.status !== "off" && d.online === false ? <span className="oo-nosignal"> · sin señal desde las {hhmm(d.lastSeenAt, tz)}</span> : null} · {d.active}/{data.maxActive}{d.onRoute ? ` · ${d.onRoute} en reparto` : ""}</p>
                     {d.emergency && (
                         <p className="oo-sos" role="alert">
                             Emergencia {hhmm(d.emergency.at, tz)}
@@ -561,11 +598,11 @@ function Drivers({ keys, data, tz, onDone, onError }: { keys: CryptoKeyPair; dat
     );
 }
 
-function DispatchPanel({ o, d, keys, canAssign, tz, drivers, onDone, onError }: { o: DeskOrder; d: Dispatch } & DispatchCtx) {
+function DispatchPanel({ o, d, keys, canAssign, tz, drivers, compact, onDone, onError }: { o: DeskOrder; d: Dispatch; compact?: boolean } & DispatchCtx) {
     const [photo, setPhoto] = useState<{ url: string; label: string } | null>(null);
     const post = (path: string, body: unknown) => signedFetch(keys, "POST", `/device/delivery/${d.id}/${path}`, body);
     const run = (path: string, msg: string) => async (pin: string, note: string) => { try { await post(path, { pin, ...(note ? { note } : {}) }); onDone(msg); } catch (e) { onError(e); } };
-    const showPhoto = async (kind: "delivery" | "absent" | "incident", label: string, incident?: string) => {
+    const showPhoto = async (kind: string, label: string, incident?: string) => {
         try {
             const r = await signedFetch<{ dataUrl: string }>(keys, "GET", `/device/delivery/${d.id}/photo?kind=${kind}${incident ? `&incident=${incident}` : ""}`);
             if (/^data:image\/(jpeg|png|webp);base64,/.test(r.dataUrl)) setPhoto({ url: r.dataUrl, label });
@@ -577,30 +614,31 @@ function DispatchPanel({ o, d, keys, canAssign, tz, drivers, onDone, onError }: 
         : d.status === "assigned" ? `Asignado a ${who} ${hhmm(d.times.assignedAt, tz)}: lo tiene que aceptar en el local.`
         : d.status === "accepted" ? `${who} lo aceptó ${hhmm(d.times.acceptedAt, tz)}: falta que lo retire.`
         : d.status === "on_route" ? `En reparto con ${who} desde las ${hhmm(d.times.pickedUpAt, tz)}.`
-        : d.status === "absent" ? `${who || "El repartidor"} pasó a las ${hhmm(d.absent?.at, tz)} y no había nadie.${d.absent?.note ? ` “${d.absent.note}”` : ""}`
-        : d.status === "pickup" ? "El cliente lo pasa a buscar por el local: se entrega con su PIN."
-        : d.status === "delivered" ? `Entregado ${PLACE_TEXT[d.place ?? ""] ?? ""}${d.place === "other" && d.receiverName ? ` (${d.receiverName})` : ""} a las ${hhmm(d.times.deliveredAt, tz)}${who && d.place !== "local" ? ` por ${who}` : ""}${d.authorizedBy ? ` · sin PIN, autorizó ${d.authorizedBy}` : ""}.`
+        : d.status === "absent" ? `${who || "El repartidor"} pasó a las ${hhmm(d.absent?.at, tz)} y no había nadie${(d.visits?.length ?? 0) > 1 ? ` (visita ${d.visits!.length})` : ""}. Puede volver a intentar o dejarlo en el local.${d.absent?.note ? ` “${d.absent.note}”` : ""}`
+        : d.status === "returned" ? `${d.returned?.by || who || "El repartidor"} lo dejó en el local a las ${hhmm(d.returned?.at, tz)} tras ${d.visits?.length || 1} ${(d.visits?.length || 1) === 1 ? "visita" : "visitas"} sin nadie.${d.returned?.note ? ` “${d.returned.note}”` : ""}`
+        : d.status === "pickup" ? "El cliente lo pasa a buscar por el local: se entrega con tu clave, sin pedirle el PIN."
+        : d.status === "delivered" ? `Entregado ${PLACE_TEXT[d.place ?? ""] ?? ""}${d.place === "other" && d.receiverName ? ` (${d.receiverName})` : ""} a las ${hhmm(d.times.deliveredAt, tz)}${who && d.place !== "local" ? ` por ${who}` : ""}${d.place === "local" ? (d.authorizedBy ? ` · lo entregó ${d.authorizedBy}` : "") : d.authorizedBy ? ` · sin PIN, autorizó ${d.authorizedBy}` : ""}.`
         : d.status === "failed" ? "No se entregó." : "Cancelado.";
-    const free = (drivers?.drivers ?? []).filter((x) => x.status === "available" && x.active < (drivers?.maxActive ?? 0));
+    const free = (drivers?.drivers ?? []).filter((x) => x.status === "available" && x.online !== false && x.active < (drivers?.maxActive ?? 0));
     return (
         <div className="oo-dispatch">
             <p className={`oo-dispatch-line ${needsAttention(d) ? "oo-dispatch-line--alert" : ""}`}><span className="oo-dispatch-tag">Reparto</span> {line}</p>
-            {d.pinLocked && ["on_route", "pickup"].includes(d.status) && <p className="oo-note">El PIN del cliente se bloqueó tras {d.pinAttempts} intentos.</p>}
-            {d.incidents.length > 0 && (
+            {d.pinLocked && d.status === "on_route" && <p className="oo-note">El PIN del cliente se bloqueó tras {d.pinAttempts} intentos.</p>}
+            {compact && (d.incidents.length > 0 || (d.photos?.length ?? 0) > 0) && <p className="oo-sub">{d.incidents.length ? `${d.incidents.length} ${d.incidents.length === 1 ? "incidencia" : "incidencias"}${d.incidents.some((i) => !i.seen) ? " sin ver" : ""}` : ""}{d.incidents.length && d.photos?.length ? " · " : ""}{d.photos?.length ? `${d.photos.length} ${d.photos.length === 1 ? "foto" : "fotos"}` : ""} · en el detalle</p>}
+            {!compact && d.incidents.length > 0 && (
                 <ul className="oo-incidents">
                     {d.incidents.map((i) => (
                         <li key={i.id} className={i.seen ? "" : "oo-incident--new"}>
                             <span>{INCIDENT_TEXT[i.kind] ?? i.kind} · {hhmm(i.at, tz)}{i.note ? ` · “${i.note}”` : ""}</span>
-                            {i.hasPhoto && <button type="button" className="oo-link" onClick={() => showPhoto("incident", "Foto de la incidencia", i.id)}>Ver foto</button>}
                         </li>
                     ))}
                     {d.incidents.some((i) => !i.seen) && <li><button type="button" className="oo-link" onClick={async () => { try { await post("seen", {}); onDone("Incidencias marcadas como vistas."); } catch (e) { onError(e); } }}>Marcar como vistas</button></li>}
                 </ul>
             )}
-            {(d.hasPhoto || d.absent?.hasPhoto) && (
+            {/* Todas las fotos del reparto, en el orden en que se sacaron */}
+            {!compact && (d.photos?.length ?? 0) > 0 && (
                 <p className="hs-row">
-                    {d.hasPhoto && <button type="button" className="oo-link" onClick={() => showPhoto("delivery", "Foto de la entrega")}>Ver foto de la entrega</button>}
-                    {d.absent?.hasPhoto && <button type="button" className="oo-link" onClick={() => showPhoto("absent", "Foto de la visita")}>Ver foto de la visita</button>}
+                    {d.photos!.map((p) => <button key={`${p.kind}:${p.id ?? ""}`} type="button" className="oo-link" onClick={() => showPhoto(p.kind, p.label, p.id ?? undefined)}>{p.label} · {hhmm(p.at, tz)}</button>)}
                 </p>
             )}
             {photo && (
@@ -612,26 +650,38 @@ function DispatchPanel({ o, d, keys, canAssign, tz, drivers, onDone, onError }: 
 
             {/* Asignar o quitar repartidor: cualquiera de la caja, con su clave */}
             {(d.status === "waiting" || d.status === "assigned") && <AssignForm o={o} d={d} free={free} keys={keys} onDone={onDone} onError={onError} />}
+            {/* Volvió al local: se le vuelve a asignar un repartidor directo, o lo retira el cliente */}
+            {d.status === "returned" && (
+                <div className="oo-returned">
+                    <p className="hs-text">Cliente: <a className="oo-tel" href={`tel:${o.customer.phone.replace(/[^\d+]/g, "")}`}>{o.customer.phone}</a>. Coordiná con él y elegí:</p>
+                    <p className="hs-label">Enviarlo de nuevo</p>
+                    <AssignForm o={o} d={d} free={free} keys={keys} onDone={onDone} onError={onError} />
+                    <p className="hs-label">O que lo retire en el local</p>
+                    <PinAction id={`pkr-${d.id}`} label="Lo retira el cliente en el local" main onRun={run("pickup", `#${o.code} pasó a Para retirar: se avisó al cliente que lo puede retirar con su PIN.`)} />
+                    {canAssign && <PinAction id={`far-${d.id}`} label="No se entrega" danger withNote="Motivo (queda registrado)" onRun={run("fail", `#${o.code} cerrado como no entregado. Si corresponde, la devolución se hace desde Cobros.`)} />}
+                </div>
+            )}
             {(d.status === "assigned" || d.status === "accepted") && <PinAction id={`un-${d.id}`} label="Quitar repartidor" onRun={run("unassign", `#${o.code}: se quitó a ${who}.`)} />}
 
-            {/* No había nadie: el encargado decide */}
+            {/* No había nadie: el repartidor puede volver a intentar; si lo deja en el local, decide el encargado.
+                El encargado también puede decidir antes (por ejemplo, si el cliente llamó). */}
             {d.status === "absent" && (
                 canAssign ? (
                     <div className="oo-absent">
                         <p className="hs-text">Llama al cliente: <a className="oo-tel" href={`tel:${o.customer.phone.replace(/[^\d+]/g, "")}`}>{o.customer.phone}</a>. Ya recibió un email con la hora de la visita y su PIN.</p>
                         <PinAction id={`re-${d.id}`} label="Nuevo intento de entrega" main onRun={run("retry", `#${o.code}: vuelve a la lista para asignar repartidor.`)} />
-                        <PinAction id={`pk-${d.id}`} label="Lo retira en el local" onRun={run("pickup", `#${o.code}: se avisó al cliente que lo puede retirar con su PIN.`)} />
+                        <PinAction id={`pk-${d.id}`} label="Lo retira en el local" onRun={run("pickup", `#${o.code} pasó a Para retirar: se avisó al cliente que lo puede retirar con su PIN.`)} />
                         <PinAction id={`fa-${d.id}`} label="No se entrega" danger withNote="Motivo (queda registrado)" onRun={run("fail", `#${o.code} cerrado como no entregado. Si corresponde, la devolución se hace desde Cobros.`)} />
                     </div>
                 ) : <p className="hs-meta">El encargado decide: nuevo intento, retiro en el local o no se entrega.</p>
             )}
 
             {/* Retiro en el local: cualquiera de caja lo entrega con el PIN del cliente */}
-            {d.status === "pickup" && !d.pinLocked && <HandoverForm o={o} d={d} keys={keys} onDone={onDone} onError={onError} />}
+            {d.status === "pickup" && <HandoverForm o={o} d={d} keys={keys} onDone={onDone} onError={onError} />}
             {d.status === "pickup" && canAssign && <PinAction id={`fp-${d.id}`} label="No se entrega" danger withNote="Motivo (queda registrado)" onRun={run("fail", `#${o.code} cerrado como no entregado.`)} />}
 
             {/* PIN bloqueado: el encargado autoriza con su clave (queda en la auditoría) */}
-            {d.pinLocked && ["on_route", "pickup"].includes(d.status) && (
+            {d.pinLocked && d.status === "on_route" && (
                 canAssign
                     ? <PinAction id={`au-${d.id}`} label="Autorizar entrega sin PIN" main withNote="Cómo se verificó (DNI, llamada…)" onRun={run("authorize", `#${o.code} entregado con tu autorización.`)} />
                     : <p className="hs-meta">Solo el encargado o el dueño pueden autorizar la entrega.</p>
@@ -651,7 +701,7 @@ function AssignForm({ o, d, free, keys, onDone, onError }: { o: DeskOrder; d: Di
         if (!PIN_RE.test(pin)) return setErr("Escribe tu clave.");
         setBusy(true); setErr("");
         const p = pin; setPin("");
-        try { await signedFetch(keys, "POST", `/device/delivery/${d.id}/assign`, { driverId, pin: p }); onDone(`#${o.code} asignado a ${free.find((x) => x.id === driverId)?.name ?? "el repartidor"}. Le sonó el aviso.`); }
+        try { await signedFetch(keys, "POST", `/device/delivery/${d.id}/assign`, { driverId, pin: p }); onDone(`#${o.code} ${d.status === "returned" ? "sale de nuevo con" : "asignado a"} ${free.find((x) => x.id === driverId)?.name ?? "el repartidor"}. Le sonó el aviso.`); }
         catch (e) { onError(e); } finally { setBusy(false); }
     };
     return (
@@ -662,35 +712,36 @@ function AssignForm({ o, d, free, keys, onDone, onError }: { o: DeskOrder; d: Di
             {err && <p className="hs-notice" role="alert">{err}</p>}
             <div className="hs-row">
                 <PinField id={`oo-as-${d.id}`} value={pin} onChange={setPin} />
-                <button type="button" className="hs-line hs-line--main" disabled={busy} onClick={send}>{d.status === "assigned" ? "Cambiar repartidor" : "Asignar"}</button>
+                <button type="button" className="hs-line hs-line--main" disabled={busy} onClick={send}>{d.status === "assigned" ? "Cambiar repartidor" : d.status === "returned" ? "Enviar con este repartidor" : "Asignar"}</button>
             </div>
         </div>
     );
 }
 
+// Entrega en el local de un envío que volvió: sin el PIN del cliente, firma quien atiende
 function HandoverForm({ o, d, keys, onDone, onError }: { o: DeskOrder; d: Dispatch; keys: CryptoKeyPair; onDone: (m: string) => void; onError: (e: unknown) => void }) {
-    const [customerPin, setCustomerPin] = useState("");
+    const [who, setWho] = useState("");
     const [pin, setPin] = useState("");
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState("");
     const send = async () => {
-        if (!/^\d{4}$/.test(customerPin)) return setErr("Escribe los 4 dígitos que te dice el cliente.");
         if (!PIN_RE.test(pin)) return setErr("Escribe tu clave.");
         setBusy(true); setErr("");
-        const c = customerPin, p = pin; setCustomerPin(""); setPin("");
-        try { await signedFetch(keys, "POST", `/device/delivery/${d.id}/handover`, { customerPin: c, pin: p }); onDone(`#${o.code} entregado en el local.`); }
+        const p = pin; setPin("");
+        try { await signedFetch(keys, "POST", `/device/delivery/${d.id}/handover`, { pin: p, receiverName: who.trim() }); onDone(`#${o.code} entregado en el local.`); }
         catch (e) { onError(e); } finally { setBusy(false); }
     };
     return (
         <div className="oo-form">
             {err && <p className="hs-notice" role="alert">{err}</p>}
             <div className="hs-row">
-                <label className="hs-field hs-field--pin" htmlFor={`oo-cp-${d.id}`}><span>PIN del cliente</span>
-                    <input id={`oo-cp-${d.id}`} type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={customerPin} onChange={(e) => setCustomerPin(e.target.value.replace(/\D/g, "").slice(0, 4))} />
+                <label className="hs-field" htmlFor={`oo-who-${d.id}`}><span>Quién lo retira (opcional)</span>
+                    <input id={`oo-who-${d.id}`} maxLength={80} value={who} placeholder={o.customer.name} onChange={(e) => setWho(e.target.value)} autoComplete="off" />
                 </label>
                 <PinField id={`oo-hp-${d.id}`} value={pin} onChange={setPin} />
                 <button type="button" className="hs-line hs-line--main" disabled={busy} onClick={send}>Entregar en el local</button>
             </div>
+            <p className="hs-meta">No hace falta el PIN del cliente: queda registrado que lo entregaste vos.</p>
         </div>
     );
 }

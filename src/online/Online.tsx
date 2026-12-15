@@ -86,10 +86,12 @@ export interface PublicOrder {
     tracking?: Tracking | null;
 }
 interface Tracking {
-    status: "preparing" | "on_route" | "absent" | "pickup" | "delivered" | "failed" | "cancelled";
+    status: "preparing" | "on_route" | "absent" | "returned" | "pickup" | "delivered" | "failed" | "cancelled";
     pin: string | null; pinUsed: boolean; driverName: string | null; driverKm: number | null; driverAt: string | null;
     pickedUpAt: string | null; absentAt: string | null; deliveredAt: string | null;
     place: "hand" | "reception" | "door" | "other" | "local" | null; receiverName: string; hasPhoto: boolean; localPhone: string;
+    // Fotos del reparto (entrega, visita sin nadie, incidencias): se borran a los 15 días
+    photos?: { kind: "delivery" | "visit" | "evidence" | "absent" | "incident"; id: string | null; label: string; at: string; expiresAt: string }[];
     // Mapa en vivo (si el dueño lo activó): el repartidor solo si este pedido es su próxima entrega
     map: { next: boolean; driver: { lat: number; lng: number; at: string } | null; dest: { lat: number; lng: number } | null } | null;
 }
@@ -1309,7 +1311,7 @@ export function OnlineStatus() {
 //  Reparto: PIN de entrega, repartidor, "no había nadie" y foto de la entrega
 // ═════════════════════════════════════════════════════════════════════════════
 const TRACK_TITLE: Partial<Record<Tracking["status"], string>> = {
-    on_route: "Va en camino", absent: "Pasamos y no había nadie", pickup: "Pásalo a buscar", failed: "No se pudo entregar", delivered: "Entregado",
+    on_route: "Va en camino", absent: "Pasamos y no había nadie", returned: "Tu pedido volvió al local", pickup: "Pásalo a buscar", failed: "No se pudo entregar", delivered: "Entregado",
 };
 // ── Mapa en vivo ──────────────────────────────────────────────────────────────
 // MapLibre con los mapas de OpenFreeMap (gratis, sin clave) y datos de OpenStreetMap.
@@ -1399,13 +1401,16 @@ function LiveMap({ driver, dest, name }: { driver: (LL & { at: string }) | null;
 
 const PLACE_TEXT: Record<string, string> = { hand: "en mano", reception: "en recepción o portería", door: "en la puerta", other: "a otra persona", local: "en el local" };
 function TrackingBlock({ order, tr, token }: { order: PublicOrder; tr: Tracking; token: string }) {
-    const [photo, setPhoto] = useState<string | null>(null);
+    const [photo, setPhoto] = useState<{ key: string; url: string } | null>(null);
     const [photoErr, setPhotoErr] = useState<string | null>(null);
     const tel = tr.localPhone ? tr.localPhone.replace(/[^\d+]/g, "") : "";
-    const showPhoto = async () => {
+    const photos = tr.photos ?? [];
+    const keyOf = (p: (typeof photos)[number]) => `${p.kind}:${p.id ?? ""}`;
+    const showPhoto = async (p: (typeof photos)[number]) => {
+        setPhotoErr(null);
         try {
-            const r = await api<{ dataUrl: string }>("POST", `/online/orders/${order.id}/delivery-photo`, { token });
-            if (/^data:image\/(jpeg|png|webp);base64,/.test(r.dataUrl)) setPhoto(r.dataUrl);
+            const r = await api<{ dataUrl: string }>("POST", `/online/orders/${order.id}/delivery-photo`, { token, kind: p.kind, ...(p.id ? { incident: p.id } : {}) });
+            if (/^data:image\/(jpeg|png|webp);base64,/.test(r.dataUrl)) setPhoto({ key: keyOf(p), url: r.dataUrl });
         } catch (e) { setPhotoErr(e instanceof ApiError && e.status === 404 ? "La foto ya no está disponible (se guarda 15 días)." : errText(e)); }
     };
     return (
@@ -1414,7 +1419,7 @@ function TrackingBlock({ order, tr, token }: { order: PublicOrder; tr: Tracking;
                 <div className="on-pin">
                     <p className="on-label">Tu PIN de entrega</p>
                     <p className="on-big on-pin-n" aria-label={`PIN ${tr.pin.split("").join(" ")}`}>{tr.pin}</p>
-                    <p className="on-meta">{tr.status === "pickup" ? "Dilo en el mostrador para retirar tu pedido." : "Díselo al repartidor cuando tengas el pedido en la mano (o por teléfono si lo deja en recepción o en la puerta). No lo compartas por mensaje."}</p>
+                    <p className="on-meta">{"Díselo al repartidor cuando tengas el pedido en la mano (o por teléfono si lo deja en recepción o en la puerta). No lo compartas por mensaje."}</p>
                 </div>
             )}
             {tr.status === "preparing" && <p className="on-text">Cuando el repartidor salga del local, lo vas a ver acá.</p>}
@@ -1433,20 +1438,38 @@ function TrackingBlock({ order, tr, token }: { order: PublicOrder; tr: Tracking;
             {tr.status === "absent" && (
                 <>
                     <p className="on-text">El repartidor pasó por tu dirección{tr.absentAt ? <> a las <b>{timeOf(tr.absentAt)}</b></> : null} y no había nadie. Queda registrado y te lo enviamos por email.</p>
-                    <p className="on-text">{tel ? <>Llama al local al <a className="on-accent" href={`tel:${tel}`}>{tr.localPhone}</a> para coordinar un nuevo intento o pasar a buscarlo con tu PIN.</> : "El local se va a comunicar contigo para coordinar un nuevo intento o que lo pases a buscar con tu PIN."}</p>
+                    <p className="on-text">{tel ? <>Llama al local al <a className="on-accent" href={`tel:${tel}`}>{tr.localPhone}</a> para coordinar un nuevo intento o pasar a buscarlo.</> : "El local se va a comunicar contigo para coordinar un nuevo intento o que lo pases a buscar."}</p>
                 </>
             )}
+            {tr.status === "returned" && (
+                <p className="on-text">El repartidor volvió a pasar y no pudimos encontrarte, así que dejó el pedido en <b>{order.branch?.name}</b>. {tel ? <>Llama al local al <a className="on-accent" href={`tel:${tel}`}>{tr.localPhone}</a> para coordinar un nuevo envío o pasar a buscarlo.</> : "El local se va a comunicar contigo."}</p>
+            )}
             {tr.status === "pickup" && (
-                <p className="on-text">Tu pedido te espera en <b>{order.branch?.name}</b>{order.branch?.address ? <> ({order.branch.address})</> : null}.{tel ? <> Teléfono: <a className="on-accent" href={`tel:${tel}`}>{tr.localPhone}</a>.</> : null}</p>
+                <p className="on-text">Tu pedido te espera en <b>{order.branch?.name}</b>{order.branch?.address ? <> ({order.branch.address})</> : null}. En el mostrador di tu nombre o el número <b>#{order.code}</b>.{tel ? <> Teléfono: <a className="on-accent" href={`tel:${tel}`}>{tr.localPhone}</a>.</> : null}</p>
             )}
             {tr.status === "failed" && <p className="on-text">No pudimos entregarte el pedido.{tel ? <> Para cualquier consulta, llama al local al <a className="on-accent" href={`tel:${tel}`}>{tr.localPhone}</a>.</> : null}</p>}
             {tr.status === "delivered" && (
                 <>
                     <p className="on-text">Lo entregamos {PLACE_TEXT[tr.place ?? ""] ?? ""}{tr.place === "other" && tr.receiverName ? <> ({tr.receiverName})</> : null}{tr.deliveredAt ? <> a las <b>{timeOf(tr.deliveredAt)}</b></> : null}.</p>
-                    {tr.hasPhoto && !photo && <div className="on-row-acts"><Line onClick={showPhoto}>Ver la foto de la entrega</Line></div>}
-                    {photo && <img className="on-track-photo" src={photo} alt="Foto del pedido entregado" />}
-                    {photoErr && <p className="on-meta">{photoErr}</p>}
                 </>
+            )}
+            {/* Toda foto que sacó el repartidor (entrega, puerta sin nadie, incidencia) la ve el cliente */}
+            {photos.length > 0 && (
+                <div className="on-photos">
+                    <p className="on-label">Fotos del reparto</p>
+                    <ul className="on-photo-list">
+                        {photos.map((p) => (
+                            <li key={keyOf(p)}>
+                                <button type="button" className="on-photo-row" aria-expanded={photo?.key === keyOf(p)} onClick={() => (photo?.key === keyOf(p) ? setPhoto(null) : showPhoto(p))}>
+                                    <span>{p.label}</span><span className="on-meta">{timeOf(p.at)}</span>
+                                </button>
+                                {photo?.key === keyOf(p) && <img className="on-track-photo" src={photo.url} alt={p.label} />}
+                            </li>
+                        ))}
+                    </ul>
+                    <p className="on-meta">Las fotos se guardan 15 días.</p>
+                    {photoErr && <p className="on-meta">{photoErr}</p>}
+                </div>
             )}
         </section>
     );

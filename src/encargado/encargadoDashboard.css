@@ -139,3 +139,7 @@
 .lc-sd-void .lc-sd-sub { text-decoration: none; }
 .lc-sd-totals li { border-bottom: 0; padding: 4px 0; }
 .lc-sd-strong { font-weight: 600; font-size: 1.08em; border-top: 1px solid var(--lc-line, rgba(127, 127, 127, 0.3)); padding-top: 8px !important; }
+
+/* Cobros · registro del reparto: cada foto en su fila, se abre debajo */
+.lc-sd-photo { flex-wrap: wrap; align-items: center; }
+.lc-sd-img { flex-basis: 100%; width: min(100%, 420px); max-height: 380px; object-fit: contain; object-position: left; border-radius: 2px; margin-top: 6px; }
