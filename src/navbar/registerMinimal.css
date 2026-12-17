@@ -1,26 +1,34 @@
-/* Registro — DeepDev · prefijo reg-min- */
-@import url("https://fonts.googleapis.com/css2?family=Funnel+Display:wght@400;500;600;700&family=Geist:wght@300;400;500;600&display=swap");
+/* Registro — Wallace Restaurante · prefijo reg-min- · Montserrat, negro y dorado, sin itálicas */
+@import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap");
 
 .reg-min.theme-dark {
-    --bg: #0A1421;
-    --fg: #E7F3F7;
-    --fg-rgb: 231, 243, 247;
-    --accent: #4B92F4;
-    --danger: #F28B7D;
+    --bg: #0A0A0A;
+    --fg: #FDFCFA;
+    --fg-rgb: 253, 252, 250;
+    --accent: #C9A84C;
+    --word: #E2C97E;
+    --danger: #E07070;
+    --grain: 0.05;
 }
 
 .reg-min.theme-light {
-    --bg: #E7F3F7;
-    --fg: #0A1421;
-    --fg-rgb: 10, 20, 33;
-    --accent: #2F78E8;
-    --danger: #C2412F;
+    --bg: #F7F3ED;
+    --fg: #1A1208;
+    --fg-rgb: 26, 18, 8;
+    --accent: #8A6E2F;
+    --word: #8A6E2F;
+    --danger: #C0392B;
+    --grain: 0.07;
 }
 
 .reg-min {
-    --display: "Funnel Display", "Geist", system-ui, sans-serif;
-    --font: "Geist", system-ui, sans-serif;
-    --grad: linear-gradient(90deg, #91BEF6, #4B92F4);
+    --display: "Montserrat", "JetBrains Mono", system-ui, sans-serif;
+    --font: "Montserrat", "JetBrains Mono", system-ui, sans-serif;
+    --gold: #C9A84C;
+    --gold-light: #E2C97E;
+    --gold-dim: #8A6E2F;
+    --gold-wash: rgba(201, 168, 76, 0.07);
+    --grad: linear-gradient(90deg, #E2C97E, #C9A84C);
     --line: rgba(var(--fg-rgb), 0.16);
     --gut: clamp(20px, 3.4vw, 48px);
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -1020,4 +1028,317 @@
     .reg-min-form {
         gap: 4px;
     }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   WALLACE — capa de estilo (misma estructura y lógica)
+   Grano, palabra en contorno de fondo, índices "(01) —",
+   título Montserrat 600 con la segunda línea en dorado,
+   botón principal en bloque dorado con barrido, cierre circular.
+   ═══════════════════════════════════════════════════════════════ */
+.reg-min {
+    isolation: isolate;
+    font-weight: 500;
+}
+
+.reg-min *,
+.reg-min *::before,
+.reg-min *::after {
+    font-style: normal;
+}
+
+.reg-min ::selection {
+    background: var(--gold);
+    color: #0A0A0A;
+}
+
+/* grano de película */
+.reg-min::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    pointer-events: none;
+    opacity: var(--grain);
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* palabra en contorno de fondo, como en los heros del sitio */
+.reg-min::after {
+    content: "Wallace";
+    position: fixed;
+    left: -0.04em;
+    bottom: -0.14em;
+    z-index: -1;
+    font: 700 24vw / 0.8 var(--display);
+    letter-spacing: -0.07em;
+    white-space: nowrap;
+    color: transparent;
+    -webkit-text-stroke: 1px rgba(var(--fg-rgb), 0.1);
+    pointer-events: none;
+    user-select: none;
+}
+
+/* marca */
+.reg-min-brand {
+    font: 600 clamp(17px, 1.3vw, 20px) / 1 var(--display);
+    letter-spacing: -0.04em;
+}
+
+.reg-min-brand span {
+    color: var(--word);
+}
+
+/* cerrar: texto + círculo con cruz (como las hojas de pedidos) */
+.reg-min-close {
+    font: 500 12px / 1.3 var(--font) !important;
+    color: rgba(var(--fg-rgb), 0.7);
+}
+
+.reg-min-close-x {
+    width: 46px;
+    height: 46px;
+    border: 1px solid rgba(var(--fg-rgb), 0.16);
+    border-radius: 50%;
+    color: var(--fg);
+    transition: background 0.5s var(--ease-out), border-color 0.3s, color 0.3s;
+}
+
+.reg-min-close-x span {
+    left: 50%;
+    width: 16px;
+    height: 1px;
+    margin-left: -8px;
+}
+
+@media (hover: hover) {
+    .reg-min-close:hover .reg-min-close-x {
+        background: var(--gold);
+        border-color: var(--gold);
+        color: #0A0A0A;
+    }
+}
+
+/* índice "(01) — Iniciar sesión" */
+.reg-min-label {
+    font: 500 12px / 1.3 var(--font);
+    color: var(--gold);
+}
+
+.reg-min-label-num {
+    color: var(--gold);
+}
+
+.reg-min-label-num::before { content: "("; }
+.reg-min-label-num::after { content: ")"; }
+
+.reg-min-label-slash {
+    margin: 0;
+    font-size: 0;
+}
+
+.reg-min-label-slash::before {
+    content: "—";
+    margin: 0 0.5em;
+    font-size: 12px;
+    color: var(--gold);
+}
+
+/* título */
+.reg-min-title {
+    font-weight: 600;
+    line-height: 0.86;
+    letter-spacing: -0.065em;
+}
+
+.reg-min-row--2 .reg-min-in {
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    color: var(--word);
+}
+
+.reg-min-desc {
+    font: 500 13.5px / 1.95 var(--font);
+    color: rgba(var(--fg-rgb), 0.62);
+}
+
+/* campos: etiqueta chica dorada, línea abajo */
+.reg-min-field label {
+    font: 500 11.5px / 1.3 var(--font);
+    color: var(--gold-dim);
+}
+
+.theme-dark .reg-min-field label {
+    color: #A88B45;
+}
+
+.reg-min-field-num {
+    color: var(--gold);
+}
+
+.reg-min-control input {
+    font-weight: 500;
+    letter-spacing: -0.03em;
+}
+
+.reg-min-control input:-webkit-autofill {
+    -webkit-text-fill-color: var(--fg);
+    -webkit-box-shadow: 0 0 0 1000px var(--bg) inset;
+    transition: background-color 9999s;
+}
+
+.reg-min-underline {
+    height: 1px;
+    background: var(--gold);
+}
+
+.reg-min-toggle {
+    font-size: 12px !important;
+}
+
+/* botón principal: bloque dorado con barrido hacia arriba */
+.reg-min .reg-min-submit {
+    overflow: hidden;
+    isolation: isolate;
+    justify-content: space-between;
+    gap: 32px;
+    min-width: 240px;
+    min-height: 58px;
+    padding: 0 24px !important;
+    background: var(--gold);
+    color: #0A0A0A;
+    font: 600 14px / 1 var(--font) !important;
+    letter-spacing: 0;
+}
+
+.reg-min .reg-min-submit::before {
+    display: none;
+}
+
+.reg-min .reg-min-submit::after {
+    inset: 0;
+    height: auto;
+    z-index: -1;
+    background: var(--gold-light);
+    transform: scaleY(0);
+    transform-origin: 50% 100%;
+}
+
+.reg-min .reg-min-submit .reg-min-line-txt span {
+    text-shadow: 0 1.2em 0 #0A0A0A;
+}
+
+.reg-min .reg-min-submit .reg-min-arrow {
+    stroke: #0A0A0A;
+    stroke-width: 1.4;
+}
+
+.reg-min .reg-min-submit .reg-min-loading {
+    background: rgba(10, 10, 10, 0.2);
+}
+
+.reg-min .reg-min-submit .reg-min-loading::after {
+    background: #0A0A0A;
+}
+
+@media (hover: hover) {
+    .reg-min .reg-min-submit:not(:disabled):hover::after {
+        transform: scaleY(1);
+        transform-origin: 50% 100%;
+    }
+}
+
+.reg-min button:focus-visible {
+    outline: 1px solid var(--gold);
+    outline-offset: 4px;
+}
+
+/* enlace del pie: línea fina que se dibuja en dorado */
+.reg-min-link {
+    font: 500 14px / 1 var(--font) !important;
+    letter-spacing: 0;
+}
+
+.reg-min-link::after {
+    background: var(--gold);
+}
+
+.reg-min-foot-hint {
+    font: 500 12px / 1.3 var(--font);
+}
+
+.reg-min-msg {
+    font: 500 13px / 1.6 var(--font);
+}
+
+.reg-min-msg.is-info {
+    color: var(--word);
+}
+
+@media (max-width: 879px), (max-aspect-ratio: 21/20) {
+    .reg-min::after {
+        font-size: 40vw;
+    }
+}
+
+@media (max-width: 560px) {
+    .reg-min .reg-min-submit {
+        min-width: 0;
+        min-height: 54px;
+    }
+
+    .reg-min-close-x {
+        width: 42px;
+        height: 42px;
+    }
+}
+
+@media (max-height: 560px) and (orientation: landscape) {
+    .reg-min .reg-min-submit {
+        min-height: 44px;
+    }
+
+    .reg-min::after {
+        display: none;
+    }
+}
+
+/* aceptación legal y requisitos en dorado */
+.reg-min-legal-box {
+    border-radius: 0;
+}
+
+.reg-min-legal-input:checked + .reg-min-legal-box {
+    border-color: var(--gold);
+    background: var(--gold);
+}
+
+.reg-min-legal-box path {
+    stroke: #0A0A0A;
+}
+
+.reg-min-legal-text {
+    font: 500 13px / 1.7 var(--font);
+}
+
+.reg-min-legal-text a {
+    color: var(--word);
+    text-decoration-color: rgba(201, 168, 76, 0.4);
+}
+
+.reg-min-legal-text a:hover {
+    text-decoration-color: var(--gold);
+}
+
+.reg-min-req-dash::after,
+.reg-min-meter span::after {
+    background: var(--gold);
+}
+
+.reg-min-req-next.is-met {
+    color: var(--word);
+}
+
+.reg-min-submit:disabled {
+    opacity: 0.38;
 }

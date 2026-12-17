@@ -190,3 +190,10 @@
 .lc-net-ask-acts { display: flex; flex-wrap: wrap; gap: 20px; }
 .lc-net-sync { margin: 0; padding: 8px max(16px, env(safe-area-inset-left)); border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.14); font-size: 14px; line-height: 1.4; opacity: 0.9; }
 .lc-net-sync strong { font-weight: 600; color: var(--lc-danger, #E5614A); }
+
+/* Cambiar de tema (aparece con un empleado dentro): solo el ícono, 44px de zona táctil */
+.lc-theme { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; background: none; border: 0; cursor: pointer; color: var(--lc-fg); }
+.lc-theme-ico { transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
+.lc-theme-ico--light { transform: rotate(180deg); }
+.lc-theme:focus-visible { outline: 2px solid var(--lc-accent, #4B92F4); outline-offset: 2px; border-radius: 50%; }
+@media (prefers-reduced-motion: reduce) { .lc-theme-ico { transition: none; } }

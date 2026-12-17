@@ -6,7 +6,7 @@
 
 /* Botón de la barra: palabra + número grande en acento; con pendientes, una raya que late */
 .oo-badge {
-    position: relative; display: inline-flex; align-items: baseline; gap: 6px; min-height: 42px; padding: 0 0 4px;
+    position: relative; display: inline-flex; align-items: baseline; gap: 6px; padding: 0 0 17px;
     background: none; border: 0; cursor: pointer; color: var(--lc-fg, inherit);
     font: 500 clamp(15px, 1.05vw, 17px)/1 var(--lc-display, "Funnel Display", system-ui, sans-serif); letter-spacing: -0.015em;
 }

@@ -57,3 +57,4 @@
 .lc-refund { display: grid; gap: 14px; }
 .lc-refund select { min-height: 44px; width: 100%; background: none; border: 0; border-bottom: 1px solid rgba(var(--lc-fg-rgb), 0.2); color: var(--lc-fg); font: 500 16px/1.2 var(--lc-font); }
 .lc-refund select option { color: #0A1421; }
+.lc-pay-field--wide { grid-column: 1 / -1; width: 100%; }

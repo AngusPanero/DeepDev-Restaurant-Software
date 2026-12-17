@@ -22,13 +22,13 @@ import SuperAdminDashboard from "../superAdmin/SuperAdminDashboard";
 import LocalDevice from "../local/LocalDevice";
 import Online, { OnlineStatus } from "../online/Online";
 import Driver from "../driver/Driver";
+import Shows from "../shows/Shows";
+import PagoResultado from "../pago/PagoResultado";
+import Sistema from "../pages/Sistema";
 /* import MaintenanceGate from "../maintenance/MaintenanceGate"; */
 
-// Rutas a pantalla completa: sin navbar, sin footer y sin banner de cookies.
-// Ruta exacta o ruta + "/" (así una página futura como /locales no se esconde).
-const BARE_PATHS = ["/local", "/reparto"];
+const BARE_PATHS = ["/local", "/reparto", "/pago", "/onlineOrders/estado", "/sistema"];
 
-// Va dentro del <Router>: AppRouter no puede leer la ruta porque está por fuera
 const SiteChrome = ({ children }: { children: ReactNode }) => {
     const { pathname } = useLocation();
     const bare = BARE_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -49,6 +49,7 @@ const AppRouter = () => {
                     <Route path="/products" element={<Products />} />
                     <Route path="/company" element={<CompanyInfo />} />
                     <Route path="/contact" element={<Contact />} />
+                    <Route path="/shows" element={<Shows />} />
                     <Route path="/policy-cookies" element={<PoliticaCookiesCorporate />} />
                     <Route path="/policy-privacy" element={<PoliticaPrivacidad />} />
                     <Route path="/policy-terms" element={<TerminosCondiciones />} />
@@ -61,10 +62,14 @@ const AppRouter = () => {
                     {/* Pedidos online (públicos: el back decide si el restaurante tiene el módulo) */}
                     <Route path="/onlineOrders" element={<Online />} />
                     <Route path="/onlineOrders/estado" element={<OnlineStatus />} />
+                    <Route path="/pago" element={<PagoResultado />} />
                     <Route path="/admin" element={<PrivateRoute role="admin"><AdminDashboard /></PrivateRoute>} />
                     <Route path="/superadmin" element={<PrivateRoute role="superadmin"><SuperAdminDashboard /></PrivateRoute>} />
                     <Route path="/dashboard" element={<PrivateRoute role="cliente"><UserDashboard /></PrivateRoute>} />
                     <Route path="/reparto" element={<PrivateRoute role="repartidor"><Driver /></PrivateRoute>} />
+
+                    {/*ART SYSTEM*/}
+                    <Route path="/sistema" element={<PrivateRoute role="admin"><Sistema /></PrivateRoute>} />
                 </Routes>
                 <SiteChrome>
                     <Footer />

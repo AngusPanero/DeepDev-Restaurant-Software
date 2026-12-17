@@ -174,3 +174,15 @@
 .kd-out-actions { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .kd { --kd-out: var(--kd-late); }
 .kd-line--sin_stock .kd-line-wait { color: rgba(var(--lc-fg-rgb), 0.6); text-decoration: none; }
+
+/* Resumen: elegir qué contar (se guarda en el equipo) */
+.kd-summary-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.kd-summary-mode { display: flex; gap: 0 12px; }
+.kd-sum-opt { position: relative; min-height: 36px; padding: 0 0 4px; background: none; border: 0; cursor: pointer; color: rgba(var(--lc-fg-rgb), 0.55); font: 500 13px/1 var(--lc-font); }
+.kd-sum-opt::after { content: ""; position: absolute; left: 0; right: 0; bottom: 6px; height: 2px; background: var(--lc-accent); transform: scaleX(0); transform-origin: left; transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
+.kd-sum-opt--on { color: var(--lc-fg); }
+.kd-sum-opt--on::after { transform: scaleX(1); }
+.kd-sum-opt:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: 2px; }
+.kd-summary-hint { margin: 0; font: 400 12px/1.35 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.55); }
+.kd-summary-prep { font: 400 12px/1.3 var(--lc-font); color: rgba(var(--lc-fg-rgb), 0.55); }
+@media (prefers-reduced-motion: reduce) { .kd-sum-opt::after { transition: none; } }

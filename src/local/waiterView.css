@@ -69,3 +69,8 @@
 
 /* Aviso "para cualquiera": mesa del encargado o la caja, sin camarero a cargo */
 .lc-ready-shared { color: var(--lc-accent); font-weight: 500; }
+
+/* Sonido en la barra de arriba (entre el tema y Salir) */
+.lc-slot { display: contents; }
+.lc-wv-sound-btn { white-space: nowrap; font-size: 14px; }
+.lc-wv-sound-btn--ask { color: var(--lc-accent); text-decoration-color: var(--lc-accent); font-weight: 600; }

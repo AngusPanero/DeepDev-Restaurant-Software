@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import {
-    PAY_LABELS, PAYMENT_STATUS, REFUND_REASONS, REFUND_STATUS, centsToInput, hhmm, messageFor, money, opId, parseCents, signedFetch,
+    DeviceError, PAY_LABELS, PAYMENT_STATUS, REFUND_REASONS, REFUND_STATUS, centsToInput, hhmm, messageFor, money, opId, parseCents, signedFetch,
     type LedgerPayment, type PayMethod, type RefundReason, type TableSession,
 } from "./deviceApi";
 import { PinModal } from "./PinModal";
@@ -17,6 +17,8 @@ import "./paymentForm.css";
 //   mesa y devuelve el link de Stripe; acá se dibuja el QR para que el cliente
 //   lo escanee y pague en su celular. Lo da por pagado el servidor cuando
 //   Stripe lo confirma (este equipo solo consulta el estado).
+//   Enlace por mail: el mismo cobro de Stripe, pero el link le llega al cliente por
+//   email (pedido por teléfono). Dura hasta 23 h; el mail lo manda contactRouter.
 //
 // Cobros de la mesa y del día: estado de cada uno y, en la pantalla de caja,
 // devolver (parcial o total) o anular con la clave de Caja o del dueño.
@@ -24,6 +26,14 @@ import "./paymentForm.css";
 // ─────────────────────────────────────────────────────────────────────────────
 const METHODS: PayMethod[] = ["cash", "card", "qr", "other"];
 const STRIPE_URL = /^https:\/\/checkout\.stripe\.com\//;
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
+const localMsg = (text: string) => new DeviceError(0, "LOCAL_MESSAGE", { text });
+// Errores del envío del enlace por mail (contactRouter)
+const mailError = (e: unknown): string => {
+    const code = (e as { code?: string })?.code;
+    return code === "TOO_MANY_EMAILS" ? "ya se mandó 5 veces" : code === "WAIT_A_MINUTE" ? "esperá un minuto para reenviarlo" : code === "NOT_PENDING" ? "el cobro ya no está pendiente"
+        : code === "MAIL_FAILED" ? "el servidor de correo no respondió" : code === "VALIDATION_ERROR" ? "revisá el email" : messageFor(e);
+};
 
 export function PaymentForm({ keys, tableKey, session, currency, onPaid, onError, onQr, stripeOn = true }: {
     keys: CryptoKeyPair; tableKey: string; session: TableSession; currency: string;
@@ -55,6 +65,10 @@ export function PaymentForm({ keys, tableKey, session, currency, onPaid, onError
 
     // Qué cobro espera la clave (null = modal cerrado)
     const [asking, setAsking] = useState<{ release: boolean } | null>(null);
+    // Enlace por mail: hoja con el email del cliente y la clave
+    const [mailing, setMailing] = useState(false);
+    const [mailTo, setMailTo] = useState("");
+    const [sentTo, setSentTo] = useState<string | null>(null);
 
     const submit = (release: boolean) => {
         setError(null);
@@ -93,6 +107,26 @@ export function PaymentForm({ keys, tableKey, session, currency, onPaid, onError
         }
     };
 
+    // Crear el cobro de Stripe con via "email" y mandar el enlace (misma clave para las dos cosas)
+    const sendByMail = async (pin: string) => {
+        if (amountCents === null) return;
+        const email = mailTo.trim().toLowerCase();
+        if (!EMAIL_RE.test(email)) throw localMsg("Escribí un email válido, como cliente@mail.com.");
+        setBusy(true);
+        try {
+            const d = await signedFetch<{ payment: LedgerPayment }>(keys, "POST", `/device/tables/${encodeURIComponent(tableKey)}/payments/qr`,
+                { clientOpId: op, amountCents, tipCents: tipCents ?? 0, pin, via: "email" });
+            setOp(opId());
+            const m = await signedFetch<{ sentTo: string }>(keys, "POST", `/device/payments/${encodeURIComponent(d.payment.id)}/email`, { email, pin })
+                .catch((e) => { setError(`El cobro se creó, pero el mail no salió (${mailError(e)}). Podés reenviarlo desde el cobro.`); return null; });
+            setTip(""); setMailing(false); setMailTo("");
+            setSentTo(m?.sentTo ?? null);
+            setQr(d.payment);
+            onPaid(null, false); // la mesa recarga: el importe queda reservado hasta que pague
+        } catch (e) { onError(e); throw e; }
+        finally { setBusy(false); }
+    };
+
     const methods = METHODS.filter((m) => m !== "qr" || stripeOn);
     return (
         <div className="lc-pay">
@@ -125,7 +159,7 @@ export function PaymentForm({ keys, tableKey, session, currency, onPaid, onError
                 ))}
             </div>
             {method === "card" && <p className="lc-meta">Cobrá primero en el datáfono del local y registralo acá cuando lo apruebe.</p>}
-            {method === "qr" && <p className="lc-meta">Se genera un QR de Stripe: el cliente lo escanea y paga en su celular (tarjeta, Apple Pay o Google Pay). Vence en 30 minutos.</p>}
+            {method === "qr" && <p className="lc-meta">Se genera un QR de Stripe: el cliente lo escanea y paga en su celular (tarjeta, Apple Pay o Google Pay). Vence en 30 minutos. O mandale el enlace por mail (pedido por teléfono): vale hasta 23 horas.</p>}
             {change !== null && <p className={change < 0 ? "lc-notice" : "lc-pay-change"}>{change < 0 ? `Faltan ${money(-change, currency)}` : `Vuelto: ${money(change, currency)}`}</p>}
             {error && <p className="lc-notice" role="alert">{error}</p>}
             {method !== "qr" && amountCents !== null && amountCents === due && session.paidCents + amountCents >= session.totalCents ? (
@@ -136,9 +170,29 @@ export function PaymentForm({ keys, tableKey, session, currency, onPaid, onError
                     <button type="button" className="lc-line" disabled={busy} onClick={() => submit(false)}>Solo cobrar</button>
                 </div>
             ) : (
-                <button type="button" className="lc-line lc-line--main" disabled={busy || due === 0} onClick={() => submit(false)}>
-                    {busy ? "Registrando…" : method === "qr" ? `Generar QR por ${amountCents ? money(amountCents + (tipCents ?? 0), currency) : ""}` : `Cobrar ${amountCents ? money(amountCents, currency) : ""} en ${PAY_LABELS[method].toLowerCase()}`}
-                </button>
+                <div className="lc-pay-actions">
+                    <button type="button" className="lc-line lc-line--main" disabled={busy || due === 0} onClick={() => submit(false)}>
+                        {busy ? "Registrando…" : method === "qr" ? `Generar QR por ${amountCents ? money(amountCents + (tipCents ?? 0), currency) : ""}` : `Cobrar ${amountCents ? money(amountCents, currency) : ""} en ${PAY_LABELS[method].toLowerCase()}`}
+                    </button>
+                    {method === "qr" && (
+                        <button type="button" className="lc-line" disabled={busy || due === 0} onClick={() => {
+                            setError(null);
+                            if (amountCents === null || amountCents <= 0) return setError("Escribí un importe como 25,50.");
+                            if (amountCents > due) return setError(`Resta pagar ${money(due, currency)}.`);
+                            if (tipCents === null) return setError("La propina tiene que ser un importe como 2,00.");
+                            setMailing(true);
+                        }}>Enviar enlace por mail</button>
+                    )}
+                </div>
+            )}
+            {mailing && amountCents !== null && (
+                <PinModal title="Enviar enlace de pago por mail" detail={`${money(amountCents + (tipCents ?? 0), currency)}${tipCents ? ` · incluye ${money(tipCents, currency)} de propina` : ""} · vale hasta 23 horas`}
+                    confirmLabel="Enviar enlace" onConfirm={sendByMail} onClose={() => setMailing(false)}>
+                    <label className="lc-pay-field lc-pay-field--wide"><span>Email del cliente</span>
+                        <input type="email" inputMode="email" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={254} placeholder="cliente@mail.com" value={mailTo} onChange={(e) => setMailTo(e.target.value)} />
+                    </label>
+                    <p className="lc-meta">Le llega un mail con el botón para pagar con Stripe. La mesa se da por pagada sola cuando paga.</p>
+                </PinModal>
             )}
             {asking && amountCents !== null && (
                 <PinModal
@@ -147,17 +201,29 @@ export function PaymentForm({ keys, tableKey, session, currency, onPaid, onError
                     confirmLabel={method === "qr" ? "Generar QR" : asking.release ? "Cobrar y liberar" : "Cobrar"}
                     onConfirm={charge} onClose={() => setAsking(null)} />
             )}
-            {qr && <QrView keys={keys} payment={qr} currency={currency} onError={onError}
-                onClose={() => setQr(null)} onFinal={() => onPaid(null, false)} />}
+            {qr && <QrView keys={keys} payment={qr} currency={currency} onError={onError} sentTo={sentTo}
+                onClose={() => { setQr(null); setSentTo(null); }} onFinal={() => onPaid(null, false)} />}
         </div>
     );
 }
 
 // ── QR de Stripe: dibuja el link, consulta el estado y permite cancelar ──────
-export function QrView({ keys, payment, currency, onClose, onFinal, onError }: {
+export function QrView({ keys, payment, currency, onClose, onFinal, onError, sentTo = null }: {
     keys: CryptoKeyPair; payment: LedgerPayment; currency: string;
     onClose: () => void; onFinal: (p: LedgerPayment) => void; onError: (e: unknown) => void;
+    sentTo?: string | null; // a quién se le mandó el enlace (enmascarado)
 }) {
+    const [mailed, setMailed] = useState<string | null>(sentTo);
+    const [mailing, setMailing] = useState(false);
+    const [mailTo, setMailTo] = useState("");
+    const resend = async (pin: string) => {
+        const email = mailTo.trim().toLowerCase();
+        if (!EMAIL_RE.test(email)) throw localMsg("Escribí un email válido, como cliente@mail.com.");
+        try {
+            const m = await signedFetch<{ sentTo: string }>(keys, "POST", `/device/payments/${encodeURIComponent(payment.id)}/email`, { email, pin });
+            setMailed(m.sentTo); setMailing(false); setMailTo("");
+        } catch (e) { throw (e as { code?: string })?.code === "PIN_INVALID" || (e as { code?: string })?.code === "PIN_LOCKED" ? e : localMsg(`No se pudo mandar: ${mailError(e)}.`); }
+    };
     const [p, setP] = useState(payment);
     const [img, setImg] = useState<string | null>(null);
     const [now, setNow] = useState(Date.now());
@@ -207,10 +273,12 @@ export function QrView({ keys, payment, currency, onClose, onFinal, onError }: {
                     <>
                         <p className="lc-qr-amount">{money(total, currency)}{p.tipCents ? <span className="lc-meta"> · incluye {money(p.tipCents, currency)} de propina</span> : null}</p>
                         {img ? <img className="lc-qr-img" src={img} alt={`QR para pagar ${money(total, currency)} con Stripe`} width={280} height={280} /> : <p className="lc-meta">Armando el QR…</p>}
-                        <p className="lc-qr-state" role="status" aria-live="polite">Esperando que el cliente pague · vence en {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</p>
+                        {mailed && <p className="lc-pay-change">Enlace enviado a {mailed}</p>}
+                        <p className="lc-qr-state" role="status" aria-live="polite">Esperando que el cliente pague · vence en {left >= 3600 ? `${Math.floor(left / 3600)} h ${Math.floor((left % 3600) / 60)} min` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`}</p>
                         {p.lastError && <p className="lc-notice">El último intento fue rechazado ({p.lastError}). El cliente puede probar con otra tarjeta.</p>}
                         <div className="lc-qr-actions">
                             <button type="button" className="lc-line" onClick={onClose}>Cerrar (el QR sigue activo)</button>
+                            <button type="button" className="lc-line" onClick={() => setMailing(true)}>{mailed ? "Reenviar por mail" : "Enviar por mail"}</button>
                             <button type="button" className="lc-line lc-line--danger" disabled={busy} onClick={cancel}>Cancelar QR</button>
                         </div>
                     </>
@@ -223,6 +291,13 @@ export function QrView({ keys, payment, currency, onClose, onFinal, onError }: {
                 )}
                 {error && <p className="lc-notice" role="alert">{error}</p>}
             </div>
+            {mailing && (
+                <PinModal title="Enviar enlace de pago por mail" detail={money(total, currency)} confirmLabel="Enviar enlace" onConfirm={resend} onClose={() => setMailing(false)}>
+                    <label className="lc-pay-field lc-pay-field--wide"><span>Email del cliente</span>
+                        <input type="email" inputMode="email" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={254} placeholder="cliente@mail.com" value={mailTo} onChange={(e) => setMailTo(e.target.value)} />
+                    </label>
+                </PinModal>
+            )}
         </Sheet>
     );
 }

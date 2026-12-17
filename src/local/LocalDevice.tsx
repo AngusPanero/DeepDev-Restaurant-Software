@@ -58,8 +58,33 @@ function useNetOnline() {
     return online;
 }
 
+// Cambiar de tema: círculo de contraste mitad lleno que gira. Queda guardado en este equipo
+// (ThemeContext lo guarda en localStorage), así que vale para todos los que usan el equipo.
+function ThemeToggle() {
+    const { theme, handleTheme } = UseTheme();
+    const light = theme === "light";
+    return (
+        <button type="button" className="lc-theme" onClick={() => handleTheme(light ? "dark" : "light")}
+            aria-label={light ? "Pasar a tema oscuro" : "Pasar a tema claro"} title={light ? "Tema oscuro" : "Tema claro"}>
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" className={light ? "lc-theme-ico lc-theme-ico--light" : "lc-theme-ico"}>
+                <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" />
+            </svg>
+        </button>
+    );
+}
+
 function Shell({ top, children }: { top?: ReactNode; children: ReactNode }) {
     const { theme } = UseTheme();
+    // El fondo de la página (debajo y detrás del contenido, y el rebote de iOS) toma el color del tema:
+    // si no, en claro quedaba una franja oscura abajo
+    useEffect(() => {
+        const bg = theme === "light" ? "#E7F3F7" : "#0A1421";
+        const html = document.documentElement, body = document.body;
+        const prev = [html.style.backgroundColor, body.style.backgroundColor];
+        html.style.backgroundColor = bg; body.style.backgroundColor = bg;
+        return () => { html.style.backgroundColor = prev[0]; body.style.backgroundColor = prev[1]; };
+    }, [theme]);
     const online = useNetOnline();
     const box = useOutbox();
     const since = cachedSince();
@@ -108,6 +133,7 @@ export default function LocalDevice() {
     const [clockMode, setClockMode] = useState(false);
     const [sheet, setSheet] = useState<null | "mine" | "manage" | "tasks" | "cash" | "online">(null);
     const closeSheet = useCallback(() => setSheet(null), []);
+    const [soundSlot, setSoundSlot] = useState<HTMLElement | null>(null);
     // Tareas del empleado: la hoja se abre sola cuando le toca algo
     const [tasksOpen, setTasksOpen] = useState(false);
     const [taskCount, setTaskCount] = useState(0);
@@ -417,14 +443,18 @@ export default function LocalDevice() {
             <p className="lc-kicker"><span>{me.restaurant.name}</span> / {me.branch.name} · {me.device.name}</p>
             {me.current && (
                 <div className="lc-who">
+                    {onlineRole && onlineDesk.available && <OnlineBadge pending={onlineDesk.count.pending} active={onlineDesk.count.active} attention={onlineDesk.count.attention} onClick={() => setSheet("online")} />}
                     {["caja", "encargado", "admin"].includes(me.current.role) && keys && <ConflictsBadge keys={keys} />}
                     {me.scheduling?.enabled && me.current.role !== "admin" && !me.current.offShift && <button type="button" className="lc-line" onClick={() => setSheet("mine")}>Mi horario</button>}
                     {getsTasks && taskCount > 0 && <button type="button" className="lc-line lc-line--main" onClick={() => setTasksOpen(true)}>Tareas ({taskCount})</button>}
-                    {onlineRole && onlineDesk.available && <OnlineBadge pending={onlineDesk.count.pending} active={onlineDesk.count.active} attention={onlineDesk.count.attention} onClick={() => setSheet("online")} />}
+                    
                     {canCash && <button type="button" className="lc-line" onClick={() => setSheet("cash")}>Caja</button>}
                     {canTasks && <button type="button" className="lc-line" onClick={() => setSheet("tasks")}>Gestionar tareas</button>}
                     {canSchedule && !me.current.offShift && <button type="button" className="lc-line" onClick={() => setSheet("manage")}>Horarios</button>}
                     <span>{me.current.name} <span className="lc-dim">· {ROLE_LABELS[me.current.role]}</span></span>
+                    <ThemeToggle />
+                    {/* Acá el camarero ve el botón de sonido (lo pone WaiterView) */}
+                    <span ref={setSoundSlot} className="lc-slot" />
                     <button type="button" className="lc-line" onClick={askOrLogout}>{isCaja ? "Cambiar de turno" : "Salir"}</button>
                 </div>
             )}
@@ -473,7 +503,7 @@ export default function LocalDevice() {
                     ? <EncargadoDashboard keys={keys!} current={c} signers={me.signers ?? []} onError={handleError} />
                     : c.role === "cocina" || c.role === "barra"
                         ? <DashboardCocina keys={keys!} onError={handleError} />
-                        : <WaiterView keys={keys!} employeeId={c.id} employeeName={c.name} onError={handleError} />}
+                        : <WaiterView keys={keys!} employeeId={c.id} employeeName={c.name} onError={handleError} soundSlot={soundSlot} />}
                 {getsTasks && keys && <TaskSheet key={c.id} keys={keys} open={tasksOpen} onOpenChange={setTasksOpen} onCount={setTaskCount} onError={handleError} />}
                 {sheet === "tasks" && canTasks && tasksApi && (
                     <Sheet title={`Tareas · ${me.branch.name}`} onClose={() => setSheet(null)}>

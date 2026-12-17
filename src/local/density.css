@@ -11,7 +11,7 @@
    difumina una franja un poco más alta que el safe area. El texto baja 14 px más para
    quedar fuera de ese difuminado. En el navegador no cambia nada. */
 @media (display-mode: standalone), (display-mode: fullscreen) {
-    .lc-root .lc-top { padding-top: calc(env(safe-area-inset-top, 0px) + 20px); }
+    .lc-root .lc-top { padding-top: calc(env(safe-area-inset-top, 0px) + 14px); }
 }
 .lc-root .lc-kicker { font-size: 13px; }
 .lc-root .lc-who { font-size: clamp(14px, 1.1vw, 16px); gap: 18px; }
@@ -109,3 +109,12 @@
 .lc-root .lc-oc-qtykeys { grid-template-columns: repeat(10, minmax(30px, 1fr)); flex: 1 1 260px; }
 .lc-root .lc-oc-qtybar > .lc-tp-label { flex-basis: 100%; }
 .lc-root .lc-oc-qtyinput input { width: 3.4ch; }
+
+/* Barra de arriba: un poco más de aire bajo la barra de estado del móvil (el difuminado de iOS
+   tapaba "Mc Claudio") y menos espacio desperdiciado debajo */
+.lc-root .lc-top { padding-top: calc(max(6px, env(safe-area-inset-top)) + 10px); }
+@media (display-mode: standalone), (display-mode: fullscreen) {
+    .lc-root .lc-top { padding-top: calc(env(safe-area-inset-top, 0px) + 26px); }
+}
+.lc-root .lc-body { padding-top: clamp(8px, 1.6vh, 18px); }
+.lc-root .lc-wv { row-gap: clamp(8px, 1.4vh, 16px); }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { Divider, useMedia } from "../encargado/EncargadoDashboard";
 import { FloorView, freeSoonAlerts, type FloorData, type PickedTable } from "./FloorView";
 import { TablePanel } from "./TablePanel";
@@ -37,7 +38,7 @@ const saveSplit = (v: number) => { try { localStorage.setItem(SPLIT_KEY, String(
 // está sin conexión): les llega y les suena a todos. offline = los camareros a cargo que no están.
 interface Ready { id: string; orderId: string; tableKey: string; tableLabel: string; name: string; qty: number; at: string; by?: string; shared?: boolean; sentBy?: string; offline?: string[] }
 
-export function WaiterView({ keys, employeeId, employeeName = "", onError }: { keys: CryptoKeyPair; employeeId: string; employeeName?: string; onError: (e: unknown) => void }) {
+export function WaiterView({ keys, employeeId, employeeName = "", onError, soundSlot = null }: { keys: CryptoKeyPair; employeeId: string; employeeName?: string; onError: (e: unknown) => void; soundSlot?: HTMLElement | null }) {
     const [table, setTable] = useState<PickedTable | null>(null);
     const [menu, setMenu] = useState<DeviceMenu | null>(null);
     // Vistas previas por mesa (también guardadas en el equipo hasta 5 min)
@@ -211,10 +212,12 @@ export function WaiterView({ keys, employeeId, employeeName = "", onError }: { k
                     </ul>
                 </div>
             )}
-            {/* Sonido de "listo en cocina": siempre a mano (en el celular hay que tocarlo para habilitarlo) */}
-            <div className={`lc-wv-sound ${sound.needsTap || !sound.on ? "lc-wv-sound--ask" : ""}`}>
-                <button type="button" className="lc-tp-act" aria-pressed={sound.on && sound.ready} onClick={sound.toggle}>{sound.label}</button>
-            </div>
+            {/* Sonido de "listo en cocina": va en la barra de arriba (entre el tema y Salir) para no gastar
+                una fila; si la barra no lo recibe, queda acá como antes */}
+            {(() => {
+                const btn = <button type="button" className={`lc-tp-act lc-wv-sound-btn ${sound.needsTap || !sound.on ? "lc-wv-sound-btn--ask" : ""}`} aria-pressed={sound.on && sound.ready} onClick={sound.toggle}>{sound.label}</button>;
+                return soundSlot ? createPortal(btn, soundSlot) : <div className="lc-wv-sound">{btn}</div>;
+            })()}
             <div className="lc-wv-floor">
                 <FloorView keys={keys} employeeId={employeeId} selectedKey={table?.key ?? null} refreshToken={refreshToken}
                     onPick={setTable} onError={fatal} pendingKeys={pendingKeys} onData={onData} />

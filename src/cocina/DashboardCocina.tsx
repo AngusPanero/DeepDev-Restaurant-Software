@@ -62,6 +62,10 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
     const [now, setNow] = useState(() => Date.now());
     const [panel, setPanel] = useState<"agotados" | "despachados" | null>(null);
     const [showSummary, setShowSummary] = useState(true);
+    // Resumen: "Pendiente" (sin empezar + en preparación, como antes) o "Sin empezar" (descuenta lo que
+    // ya está en preparación). Se guarda en este equipo.
+    const [sumMode, setSumMode] = useState<"all" | "new">(() => { try { return localStorage.getItem("dd_kitchen_sum") === "new" ? "new" : "all"; } catch { return "all"; } });
+    const pickSum = (m: "all" | "new") => { setSumMode(m); try { localStorage.setItem("dd_kitchen_sum", m); } catch { /* modo privado */ } };
     const [busyKey, setBusyKey] = useState<string | null>(null);
     // "No hay": confirmación (y si además queda agotado en la carta)
     const [outLine, setOutLine] = useState<{ l: KLine; tableLabel: string } | null>(null);
@@ -218,6 +222,19 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
     const ageMin = (iso: string) => Math.max(0, Math.floor((now + skew.current - new Date(iso).getTime()) / 60000));
     const todo = tickets.reduce((n, t) => n + [...t.lines, ...t.merged.flatMap((m) => m.lines)].filter((l) => l.status !== "listo" && l.status !== "sin_stock").reduce((m, l) => m + l.qty, 0), 0);
     const st = board?.station ?? station ?? "cocina";
+    // Resumen calculado acá con las comandas que se ven (incluye lo marcado recién, sin esperar al servidor)
+    const summary = (() => {
+        const agg = new Map<string, { name: string; options: string[]; fresh: number; prep: number }>();
+        for (const t of tickets) for (const l of [...t.lines, ...t.merged.flatMap((m) => m.lines)]) {
+            if (l.status !== "nuevo" && l.status !== "preparando") continue;
+            const k = `${l.name}|${l.options.join(", ")}`;
+            const cur = agg.get(k) ?? { name: l.name, options: l.options, fresh: 0, prep: 0 };
+            if (l.status === "nuevo") cur.fresh += l.qty; else cur.prep += l.qty;
+            agg.set(k, cur);
+        }
+        const qty = (a: { fresh: number; prep: number }) => (sumMode === "new" ? a.fresh : a.fresh + a.prep);
+        return [...agg.values()].filter((a) => qty(a) > 0).map((a) => ({ ...a, qty: qty(a) })).sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, "es"));
+    })();
 
     return (
         <div className={`kd ${showSummary ? "kd--summary" : ""}`}>
@@ -339,11 +356,24 @@ export function DashboardCocina({ keys, onError }: { keys: CryptoKeyPair; onErro
 
                 {showSummary && board && (
                     <aside className="kd-summary" aria-label="Resumen de lo que hay que hacer">
-                        <p className="kd-summary-title">Por hacer</p>
-                        {!board.aggregate.length && <p className="lc-meta">Nada pendiente.</p>}
+                        <div className="kd-summary-head">
+                            <p className="kd-summary-title">Por hacer</p>
+                            <div className="kd-summary-mode" role="radiogroup" aria-label="Qué contar">
+                                <button type="button" role="radio" aria-checked={sumMode === "all"} className={`kd-sum-opt ${sumMode === "all" ? "kd-sum-opt--on" : ""}`} onClick={() => pickSum("all")}>Pendiente</button>
+                                <button type="button" role="radio" aria-checked={sumMode === "new"} className={`kd-sum-opt ${sumMode === "new" ? "kd-sum-opt--on" : ""}`} onClick={() => pickSum("new")}>Sin empezar</button>
+                            </div>
+                        </div>
+                        <p className="kd-summary-hint">{sumMode === "all" ? "Todo lo que falta, incluido lo que ya está en preparación." : "Lo que todavía nadie empezó (descuenta lo que está en preparación)."}</p>
+                        {!summary.length && <p className="lc-meta">{sumMode === "new" ? "Todo lo pendiente ya está en preparación." : "Nada pendiente."}</p>}
                         <ul className="kd-summary-list">
-                            {board.aggregate.map((a, i) => (
-                                <li key={i}><span className="kd-summary-qty">{a.qty}</span><span>{a.name}{a.options.length ? <span className="kd-summary-opt"> · {a.options.join(", ")}</span> : null}</span></li>
+                            {summary.map((a, i) => (
+                                <li key={i}>
+                                    <span className="kd-summary-qty">{a.qty}</span>
+                                    <span>{a.name}{a.options.length ? <span className="kd-summary-opt"> · {a.options.join(", ")}</span> : null}
+                                        {sumMode === "all" && a.prep > 0 && <span className="kd-summary-prep"> · {a.prep} en preparación</span>}
+                                        {sumMode === "new" && a.prep > 0 && <span className="kd-summary-prep"> · +{a.prep} en preparación</span>}
+                                    </span>
+                                </li>
                             ))}
                         </ul>
                     </aside>

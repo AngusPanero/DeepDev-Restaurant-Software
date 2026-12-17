@@ -190,6 +190,8 @@ export function messageFor(err: unknown): string {
     }
     console.error("Local API:", err.status, err.code);
     switch (err.code) {
+        // Mensaje armado en el equipo (validaciones antes de llamar al servidor)
+        case "LOCAL_MESSAGE": return typeof err.data.text === "string" ? err.data.text : "Revisá los datos.";
         case "PIN_INVALID": {
             const left = Number(err.data.remaining);
             return Number.isFinite(left) ? `Clave incorrecta. ${left === 1 ? "Queda 1 intento" : `Quedan ${left} intentos`}.` : "Clave incorrecta.";
@@ -506,6 +508,7 @@ export interface LedgerPayment {
     tableKey: string; tableLabel: string; reference: string; by: string; at: string; paidAt: string | null; sessionId: string;
     closed: boolean; disputed: boolean; lastError: string | null;
     qr: { url: string; expiresAt: string } | null;
+    via?: "qr" | "email"; emailSends?: number; emailedAt?: string | null;
     refunds: LedgerRefund[];
 }
 

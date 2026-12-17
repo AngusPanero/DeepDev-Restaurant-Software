@@ -1,0 +1,735 @@
+@import url("https://fonts.googleapis.com/css2?family=Funnel+Display:wght@400;500;600;700&family=Geist:wght@300;400;500;600&display=swap");
+
+/* ── Tokens y base, escopeados al componente (no toca el resto de tu app) ── */
+.mt {
+  --display: "Funnel Display", "Geist", system-ui, sans-serif;
+  --font: "Geist", system-ui, sans-serif;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-io: cubic-bezier(0.76, 0, 0.24, 1);
+  --pad: max(clamp(20px, 3.4vw, 48px), env(safe-area-inset-left));
+  /* Toda la paleta sale de UN color: --accent-base, que pone el selector
+     (inline y validado como #rrggbb). Cambiás el color y cambia todo:
+     fondos, texto, líneas y acento, en oscuro y en claro. */
+  --base: var(--accent-base, #4b92f4);
+  --bg: color-mix(in srgb, var(--base) 16%, #05070b);
+  --bg2: color-mix(in srgb, var(--base) 10%, #020305);
+  --fg: color-mix(in srgb, var(--base) 10%, #f2f5f7);
+  --accent: var(--base);
+  --grad: linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, #fff), var(--accent));
+  --line: color-mix(in srgb, var(--fg) 14%, transparent);
+  --mut: color-mix(in srgb, var(--fg) 62%, transparent);
+  --ter: color-mix(in srgb, var(--fg) 30%, transparent);
+  /* El scroll pasa dentro del panel de /sistema: lo pegajoso queda arriba del panel */
+  --mt-top: 0px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 clamp(15px, 1.1vw, 17px) / 1.55 var(--font);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+.mt.theme-light {
+  --bg: color-mix(in srgb, var(--base) 16%, #fbfcfd);
+  --bg2: color-mix(in srgb, var(--base) 7%, #ffffff);
+  --fg: color-mix(in srgb, var(--base) 30%, #07090d);
+  /* En claro el acento se oscurece un poco para que contraste sobre fondo claro */
+  --accent: color-mix(in srgb, var(--base) 78%, #000);
+}
+
+/* ── Paletas con identidad propia (data-palette lo pone el TSX) ── */
+
+/* Cada una tiene su oscuro y su claro pensados a mano; "custom" usa la fórmula de arriba. */
+
+.mt[data-palette="azul"] {
+  --bg: #0a1421;
+  --bg2: #060c15;
+  --fg: #e7f3f7;
+  --accent: #4b92f4;
+}
+
+.mt.theme-light[data-palette="azul"] {
+  --bg: #e7f3f7;
+  --bg2: #f4f9fb;
+  --fg: #0a1421;
+  --accent: #2f78e8;
+}
+
+.mt[data-palette="menta"] {
+  --bg: #0b1a16;
+  --bg2: #06110e;
+  --fg: #e3f4ec;
+  --accent: #2fbf8f;
+}
+
+.mt.theme-light[data-palette="menta"] {
+  --bg: #e4f3ec;
+  --bg2: #f2faf6;
+  --fg: #0c231c;
+  --accent: #138a63;
+}
+
+.mt[data-palette="ambar"] {
+  --bg: #1a130b;
+  --bg2: #110c06;
+  --fg: #f6ecdc;
+  --accent: #f2a33a;
+}
+
+.mt.theme-light[data-palette="ambar"] {
+  --bg: #f6ecdc;
+  --bg2: #fbf6ec;
+  --fg: #2a1c0c;
+  --accent: #b86a0e;
+}
+
+.mt[data-palette="coral"] {
+  --bg: #1e0f10;
+  --bg2: #140809;
+  --fg: #f8e6e3;
+  --accent: #f2665b;
+}
+
+.mt.theme-light[data-palette="coral"] {
+  --bg: #f8e7e4;
+  --bg2: #fcf3f1;
+  --fg: #2b1112;
+  --accent: #c8402f;
+}
+
+.mt[data-palette="violeta"] {
+  --bg: #14102a;
+  --bg2: #0c091c;
+  --fg: #ece8fb;
+  --accent: #9b7bf4;
+}
+
+.mt.theme-light[data-palette="violeta"] {
+  --bg: #ebe7fb;
+  --bg2: #f6f4fd;
+  --fg: #1a1433;
+  --accent: #6b47e0;
+}
+
+/* ── Invertido (tocar de nuevo el color activo) ──
+   Oscuro → fondo casi blanco y TODO el texto en el color del tema.
+   Claro  → fondo del color del tema y texto blanco.
+   Va después de las paletas para ganarles con la misma especificidad. */
+.mt[data-invert="true"] {
+  --bg: color-mix(in srgb, var(--base) 6%, #ffffff);
+  --bg2: #ffffff;
+  --fg: color-mix(in srgb, var(--base) 62%, #000);
+  --accent: color-mix(in srgb, var(--base) 85%, #000);
+}
+
+.mt.theme-light[data-invert="true"] {
+  --bg: color-mix(in srgb, var(--base) 64%, #000);
+  --bg2: color-mix(in srgb, var(--base) 50%, #000);
+  --fg: #ffffff;
+  --accent: color-mix(in srgb, var(--base) 30%, #fff);
+}
+
+/* ── Tema personalizado (guardado por el usuario) ──
+   Fondo, texto y acento tal cual los eligió, en oscuro y en claro.
+   Invertido: se intercambian SOLO su fondo y su texto; el acento queda. */
+.mt[data-palette="custom"],
+.mt.theme-light[data-palette="custom"] {
+  --bg: var(--c-bg);
+  --bg2: color-mix(in srgb, var(--c-bg) 90%, var(--c-fg));
+  --fg: var(--c-fg);
+  --accent: var(--c-accent);
+}
+
+.mt[data-palette="custom"][data-invert="true"],
+.mt.theme-light[data-palette="custom"][data-invert="true"] {
+  --bg: var(--c-fg);
+  --bg2: color-mix(in srgb, var(--c-fg) 90%, var(--c-bg));
+  --fg: var(--c-bg);
+  --accent: var(--c-accent);
+}
+
+/* :where() deja la especificidad en cero: las clases del componente le ganan */
+:where(.mt) :where(*, *::before, *::after) {
+  box-sizing: border-box;
+}
+:where(.mt) :where(button, input, textarea, select) {
+  font: inherit;
+  color: inherit;
+}
+:where(.mt) :where(button) {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+:where(.mt) :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.mt :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.mt ::selection {
+  background: var(--accent);
+  color: var(--bg);
+}
+@media (hover: none) and (pointer: coarse) {
+  .mt input,
+  .mt textarea {
+    font-size: 16px !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mt *,
+  .mt *::before,
+  .mt *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+.mt {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding: clamp(28px, 5vh, 64px) var(--pad) 0;
+}
+
+.mt-head {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  padding-bottom: 18px;
+}
+
+.mt-head::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--line);
+}
+
+.mt-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font: 500 14px/1.3 var(--font);
+  color: var(--mut);
+}
+
+.mt-label b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.mt-label > span {
+  color: var(--ter);
+}
+
+.mt-h1 {
+  margin: 18px 0 0;
+  font: 500 clamp(52px, min(9vw, 16vh), 168px) / 0.86 var(--display);
+  letter-spacing: -0.055em;
+}
+
+.mt-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 26px;
+}
+
+.mt-modes > button {
+  position: relative;
+  padding: 10px 0 10px 24px;
+  font: 500 clamp(16px, 1.2vw, 19px) / 1 var(--display);
+  letter-spacing: -0.015em;
+  color: var(--mut);
+  transition: color 0.4s var(--ease-out);
+}
+
+.mt-modes > button::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 14px;
+  height: 1px;
+  background: var(--ter);
+  transition: width 0.6s var(--ease-out), background 0.4s;
+}
+
+.mt-modes > button.is-on {
+  color: var(--fg);
+}
+
+.mt-modes > button.is-on::before {
+  width: 16px;
+  height: 2px;
+  background: var(--accent);
+}
+
+.mt-modes .mt-refresh {
+  padding-left: 0;
+  color: var(--accent);
+}
+
+.mt-modes .mt-refresh::before {
+  display: none;
+}
+
+.mt-state {
+  margin: 28px 0;
+  font: 500 14px/1.4 var(--font);
+  color: var(--mut);
+}
+
+.mt-state.is-error {
+  color: var(--fg);
+}
+
+.mt-state.is-error::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 1px;
+  margin: 0 10px 0.3em 0;
+  vertical-align: middle;
+  background: var(--accent);
+}
+
+/* Conectar Google */
+.mt-connect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 28px;
+  padding: clamp(28px, 5vh, 56px) 0;
+}
+
+.mt-connect p {
+  max-width: 46ch;
+  margin: 0;
+  color: var(--mut);
+  text-wrap: pretty;
+}
+
+.mt-link--xl {
+  font-size: clamp(20px, 2vw, 30px);
+  letter-spacing: -0.025em;
+}
+
+.mt-link--xl::before,
+.mt-link--xl::after {
+  height: 2px;
+}
+
+/* ── Cuerpo: lista + escenario ────────────────────────── */
+.mt-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: clamp(260px, 24vw, 360px) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.mt-list {
+  position: sticky;
+  top: var(--mt-top);
+  align-self: start;
+  max-height: calc(100svh - var(--ss-top, 80px));
+  overflow: auto;
+  padding: 24px 28px 40px 0;
+  border-right: 1px solid var(--line);
+}
+
+.mt-day + .mt-day {
+  margin-top: 28px;
+}
+
+.mt-day-t {
+  margin: 0 0 4px;
+  font: 500 13px/1.3 var(--font);
+  color: var(--accent);
+  text-transform: none;
+}
+
+.mt-day ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mt-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 5.4ch minmax(0, 1fr) 2.6ch;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+
+.mt-item::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 1px;
+  background: var(--grad);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.8s var(--ease-out);
+}
+
+.mt-item.is-open::after {
+  transform: scaleX(1);
+}
+
+.mt-item.is-past {
+  opacity: 0.45;
+}
+
+.mt-item-time {
+  font: 500 17px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.mt-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 15px/1.3 var(--font);
+  color: var(--mut);
+  transition: color 0.3s;
+}
+
+.mt-item.is-open .mt-item-name {
+  color: var(--fg);
+}
+
+.mt-item-slot {
+  font: 500 12px/1 var(--font);
+  color: var(--accent);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+  .mt-item:hover .mt-item-name {
+    color: var(--fg);
+  }
+  .mt-item:hover::after {
+    transform: scaleX(1);
+  }
+}
+
+/* ── Escenario con divisor ────────────────────────────── */
+.mt-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.mt-stage.is-split {
+  grid-template-columns: minmax(0, var(--split)) 24px minmax(0, 1fr);
+}
+
+.mt-stage.is-dragging {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.mt-pane {
+  container-type: inline-size;
+  min-width: 0;
+  padding: clamp(24px, 4vh, 48px) clamp(20px, 3.2cqi, 48px) 64px;
+  transition: opacity 0.4s;
+}
+
+.mt-stage.is-split .mt-pane:not(.is-focus) {
+  opacity: 0.72;
+}
+
+.mt-stage.is-split .mt-pane.is-focus {
+  opacity: 1;
+}
+
+.mt-pane.is-empty {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 50vh;
+  cursor: pointer;
+}
+
+.mt-empty-n {
+  margin: 0;
+  font: 500 clamp(64px, 22cqi, 210px) / 0.8 var(--display);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ter);
+}
+
+.mt-empty-t {
+  max-width: 30ch;
+  margin: 22px 0 0;
+  color: var(--mut);
+  text-wrap: pretty;
+}
+
+.mt-pane-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font: 500 14px/1.3 var(--font);
+  color: var(--mut);
+}
+
+.mt-pane-label b {
+  font-weight: 500;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.mt-pane-label > span:nth-child(2) {
+  color: var(--ter);
+}
+
+.mt-pane-label .is-now {
+  color: var(--accent);
+}
+
+.mt-pane-label .is-now::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 2px;
+  margin: 0 8px 0.28em 0;
+  vertical-align: middle;
+  background: var(--grad);
+}
+
+/* Tamaños con cqi: al mover el divisor, la tipografía se acomoda sola */
+.mt-time {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 0.18em;
+  margin: clamp(18px, 4cqi, 36px) 0 0;
+  font: 500 clamp(54px, 15cqi, 190px) / 0.8 var(--display);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+.mt-time span {
+  font-size: 0.42em;
+  letter-spacing: -0.04em;
+  color: var(--mut);
+}
+
+.mt-time span::before {
+  content: "– ";
+  color: var(--ter);
+}
+
+.mt-title {
+  margin: clamp(18px, 3.6cqi, 32px) 0 0;
+  max-width: 22ch;
+  font: 500 clamp(26px, 5.4cqi, 64px) / 0.98 var(--display);
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.mt-date {
+  margin: 12px 0 0;
+  font: 500 14px/1.3 var(--font);
+  color: var(--mut);
+}
+
+.mt-date::first-letter {
+  text-transform: uppercase;
+}
+
+.mt-rows {
+  margin: clamp(26px, 5cqi, 48px) 0 0;
+}
+
+.mt-rows > div {
+  display: grid;
+  grid-template-columns: minmax(8ch, 16ch) minmax(0, 1fr);
+  gap: 8px 24px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+
+.mt-rows dt {
+  font: 500 13px/1.5 var(--font);
+  color: var(--mut);
+}
+
+.mt-rows dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mt-accent {
+  color: var(--accent);
+}
+
+.mt-people {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mt-people li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+}
+
+.mt-people li span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mt-people .mt-accent {
+  flex: none;
+  font-size: 13px;
+}
+
+.mt-desc {
+  white-space: pre-wrap;
+  color: var(--mut);
+  text-wrap: pretty;
+}
+
+.mt-link {
+  position: relative;
+  display: inline-flex;
+  gap: 0.4em;
+  padding: 0.2em 0 0.3em;
+  font: 500 clamp(16px, 1.15vw, 18px) / 1 var(--display);
+  letter-spacing: -0.015em;
+}
+
+.mt-link span {
+  color: var(--accent);
+}
+
+.mt-link::before,
+.mt-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+}
+
+.mt-link::before {
+  background: var(--line);
+}
+
+.mt-link::after {
+  background: var(--grad);
+  transform: scaleX(0);
+  transform-origin: 100% 50%;
+  transition: transform 0.7s var(--ease-out);
+}
+
+@media (hover: hover) {
+  .mt-link:hover::after {
+    transform: scaleX(1);
+    transform-origin: 0 50%;
+  }
+}
+
+.mt-link:focus-visible::after {
+  transform: scaleX(1);
+}
+
+.mt-cal {
+  margin-top: 28px;
+}
+
+/* Panel angosto (divisor corrido): los datos se apilan en vez de partirse en letras */
+@container (max-width: 520px) {
+  .mt-rows > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}
+
+/* Línea vertical que se arrastra */
+.mt-divider {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.mt-divider-line {
+  position: sticky;
+  top: var(--mt-top);
+  width: 1px;
+  height: calc(100svh - var(--mt-top));
+  background: var(--line);
+  transition: background 0.3s, width 0.3s var(--ease-out);
+}
+
+.mt-divider:hover .mt-divider-line,
+.mt-divider:focus-visible .mt-divider-line,
+.mt-stage.is-dragging .mt-divider-line {
+  width: 2px;
+  background: var(--accent);
+}
+
+.mt-divider-val {
+  position: fixed;
+  bottom: 24px;
+  padding: 6px 0;
+  font: 500 12px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+
+.mt-stage.is-dragging .mt-divider-val,
+.mt-divider:focus-visible .mt-divider-val {
+  opacity: 1;
+}
+
+/* ── Responsive ───────────────────────────────────────── */
+/* Container queries: responden al ancho del panel (pantalla dividida), no al de la ventana */
+@container (max-width: 820px) {
+  .mt-body {
+    grid-template-columns: 1fr;
+  }
+  .mt-list {
+    position: static;
+    max-height: none;
+    padding-right: 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
